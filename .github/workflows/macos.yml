@@ -30,14 +30,14 @@ jobs:
         run: bash macos/tests/run-tests.sh "$RUNNER_TEMP/build/Claude Profile Switcher.app/Contents/MacOS/ClaudeSwitcher" "$RUNNER_TEMP/shots"
 
       - name: Upload the app
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ClaudeProfileSwitcher-macOS
           path: ${{ runner.temp }}/build/ClaudeProfileSwitcher-macOS.zip
 
       - name: Upload the screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: macos-screenshots
           path: ${{ runner.temp }}/shots
