@@ -1263,7 +1263,9 @@ function Get-ProfileArgs {
     $raw = (Get-Setting 'ProfileArgs').$Id
     if ($null -eq $raw) { return '' }
     $items = @(if ($raw -is [string]) { $raw } else {
-        foreach ($i in $raw) { $v = [string]$i; if ($v -match '[\s"]') { '"' + ($v -replace '"', '\"') + '"' } else { $v } }
+        # Windows' quoting rules: backslashes are doubled where a quote follows them, the
+        # closing one included, so "C:\My dir\" does not swallow its own closing quote.
+        foreach ($i in $raw) { $v = [string]$i; if ($v -match '[\s"]') { '"' + (($v -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"' } else { $v } }
     })
     return (($items -join ' ') -replace '[\r\n]+', ' ').Trim()
 }

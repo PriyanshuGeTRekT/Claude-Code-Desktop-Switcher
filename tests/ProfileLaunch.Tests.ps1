@@ -53,6 +53,9 @@ Assert ((Get-ProfileArgs -Id 'Work') -eq '--enable-logging --v=1') 'String flags
 Assert ((Get-ProfileArgs -Id 'Other') -eq '') 'Flags leaked to another profile'
 $script:Settings = @{ ProfileArgs = [pscustomobject]@{ Work = @('--a', 'b c', 'd"e') } }
 Assert ((Get-ProfileArgs -Id 'Work') -eq '--a "b c" "d\"e"') "Array flags not quoted: $(Get-ProfileArgs -Id 'Work')"
+# A backslash before a quote, the closing one included, is doubled so the quote still counts.
+$script:Settings = @{ ProfileArgs = [pscustomobject]@{ Work = @('--dir=C:\My Dir\', 'a\"b c', 'C:\no\spaces\') } }
+Assert ((Get-ProfileArgs -Id 'Work') -eq '"--dir=C:\My Dir\\" "a\\\"b c" C:\no\spaces\') "Backslashes before a quote: $(Get-ProfileArgs -Id 'Work')"
 $script:Settings = @{ ProfileArgs = [pscustomobject]@{ Work = "--a`r`n--b" } }
 Assert ((Get-ProfileArgs -Id 'Work') -eq '--a --b') 'Line break kept in flags'
 
