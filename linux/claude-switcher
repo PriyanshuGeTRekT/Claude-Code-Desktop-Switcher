@@ -299,6 +299,7 @@ def next_account_name():
 # -------------------------------------------------------------------- running accounts --
 
 def _processes():
+    """Yields (pid, argv) for each process in /proc whose command line can be read and is not empty."""
     for d in os.listdir("/proc"):
         if not d.isdigit():
             continue
@@ -315,6 +316,7 @@ def _processes():
 
 
 def _norm(path):
+    """The path with symlinks resolved and normalised, so two spellings of one folder compare equal."""
     return os.path.normpath(os.path.realpath(path))
 
 
@@ -351,6 +353,7 @@ def running_map(ids):
 
 
 def pid_alive(pid):
+    """True while the process exists and is not a zombie; one owned by another user counts as alive."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -453,6 +456,7 @@ def start(profile):
 
 
 def wait_gone(pid, seconds):
+    """Checks every 0.2 s until the process is gone or seconds have passed; True when it went."""
     end = time.time() + seconds
     while time.time() < end:
         if not pid_alive(pid):
