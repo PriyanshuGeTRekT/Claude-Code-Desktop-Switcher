@@ -55,6 +55,31 @@ try {
     Assert ($null -eq (Test-ProfileName -Name 'Fresh')) 'Free name refused'
     Remove-Item -LiteralPath (& $new 'Taken') -Force
 
+    # Names Windows would refuse or quietly change, as a folder or shortcut name.
+    $rules = [ordered]@{
+        ''              = 'cannot be empty'
+        '   '           = 'cannot be empty'
+        'a/b'           = 'cannot contain'
+        'a:b'           = 'cannot contain'
+        "tab`there"     = 'cannot contain'
+        '.hidden'       = 'cannot start with a dot'
+        'Work.'         = 'end with a dot or space'
+        'Work '         = 'end with a dot or space'
+        'CON'           = 'reserved name'
+        'lpt1.txt'      = 'reserved name'
+        ('x' * 41)      = 'too long'
+        'add ACCOUNT'   = "switcher's own shortcut"
+    }
+    foreach ($name in $rules.Keys) {
+        $why = Test-ProfileName -Name $name
+        Assert ($why -like "*$($rules[$name])*") "Name '$name' gave: $why"
+    }
+    foreach ($name in 'CONSOLE', 'Work 2', "Caf$([char]0xE9)", ('x' * 40), 'Account.1') {
+        Assert ($null -eq (Test-ProfileName -Name $name)) "Valid name '$name' refused: $(Test-ProfileName -Name $name)"
+    }
+    # Renaming a profile to its own name, or a new case of it, is not a clash with itself.
+    Assert ($null -eq (Test-ProfileName -Name 'WORK' -ExceptId 'Work')) 'A profile clashed with its own name'
+
     # The one-time move.
     New-Item -ItemType Directory -Path (& $old 'Running'), (& $old 'Blocked'), (& $old 'Personal'), (& $old 'Stranded') -Force | Out-Null
     foreach ($id in 'Running', 'Blocked', 'Personal', 'Stranded') { [IO.File]::WriteAllText((Join-Path (& $old $id) 'config.json'), "{""id"":""$id""}") }
