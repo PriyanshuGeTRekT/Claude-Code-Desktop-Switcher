@@ -53,6 +53,27 @@ try {
     Assert ($null -eq (Test-DownloadedScript -Path $copy -ExpectedHash $hash)) 'A script without a version should give no version'
 } finally { Remove-Item -LiteralPath $copy -Force -ErrorAction SilentlyContinue }
 
+# A script download that fails halfway leaves no partial file in the temp folder.
+$node = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Find-SwitcherUpdate'}, $true)
+if (-not $node) { throw 'Missing function: Find-SwitcherUpdate' }
+. ([scriptblock]::Create($node.Extent.Text))
+$script:ReleaseBase = 'https://example.invalid/download'
+$script:ScriptPath = $source
+$script:InstalledScript = New-TempFileName -Suffix '.ps1'   # not created: no installed copy
+$script:Partial = $null
+function Get-WebFile {
+    param($Url, $Path)
+    if ($Url -like '*SHA256SUMS.txt') { [IO.File]::WriteAllText($Path, ('0' * 64) + '  ClaudeSwitcher.ps1'); return }
+    $script:Partial = $Path
+    [IO.File]::WriteAllText($Path, 'half a scr')
+    throw 'The connection was closed.'
+}
+$failed = $false
+try { Find-SwitcherUpdate | Out-Null } catch { $failed = $_.Exception.Message -like '*connection*' }
+Remove-Item Function:\Get-WebFile
+Assert $failed 'A failed download was not reported'
+Assert ($script:Partial -and -not (Test-Path -LiteralPath $script:Partial)) 'Partial download left in the temp folder'
+
 # Where an update goes: the installed copy when there is one, else the running script.
 $script:ScriptPath = $source
 $script:InstalledScript = New-TempFileName -Suffix '.ps1'

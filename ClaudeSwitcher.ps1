@@ -515,8 +515,9 @@ function Find-SwitcherUpdate {
     $target = Get-UpdateTarget
     if ((Test-Path -LiteralPath $target) -and (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLower() -eq $published) { return $null }
     $scriptPath = New-TempFileName -Suffix '.ps1'
-    Get-WebFile -Url "$($script:ReleaseBase)/ClaudeSwitcher.ps1" -Path $scriptPath
     try {
+        # Inside the try: a download that fails halfway leaves a partial file behind too.
+        Get-WebFile -Url "$($script:ReleaseBase)/ClaudeSwitcher.ps1" -Path $scriptPath
         $found = Test-DownloadedScript -Path $scriptPath -ExpectedHash $published
     } catch {
         Remove-Item -LiteralPath $scriptPath -Force -ErrorAction SilentlyContinue
