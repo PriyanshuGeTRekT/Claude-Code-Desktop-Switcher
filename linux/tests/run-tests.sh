@@ -146,6 +146,8 @@ if command -v desktop-file-validate >/dev/null; then
 fi
 sw --rename Beta "Client Acme" >/dev/null
 check "a rename updates the launcher" 'grep -q "^Name=Claude (Client Acme)$" "$APPS/claude-profile-beta.desktop"'
+check "--remove-launchers takes the launchers and icons out again" 'sw --remove-launchers | grep -q "^Removed [1-9]" && ! ls "$APPS"/claude-profile-*.desktop >/dev/null 2>&1 && ! ls "$XDG_DATA_HOME"/icons/hicolor/scalable/apps/claude-profile-*.svg >/dev/null 2>&1'
+sw --install-launchers >/dev/null
 
 echo "== sign-in routing"
 mkdir -p "$XDG_CONFIG_HOME"
