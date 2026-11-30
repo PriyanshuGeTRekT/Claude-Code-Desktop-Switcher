@@ -69,3 +69,14 @@ body:
         anything in it. Leave blank if the file does not exist.
         This file contains file paths, so replace your username with `USERNAME` first.
       render: text
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Diagnostics
+      description: |
+        The switcher's version, Claude's, each account's state and recent log lines, with
+        your user name already replaced. Windows: `.\ClaudeSwitcher.ps1 -Doctor` or the
+        tray's Copy diagnostics. macOS: `"/Applications/Claude Profile Switcher.app/Contents/MacOS/ClaudeSwitcher" --doctor`.
+        Linux: `claude-switcher --doctor`.
+      render: text
