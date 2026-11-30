@@ -4751,7 +4751,6 @@ function Show-EditDialog {
 
     Add-Label 'Badge colour' 72
     $script:EditColor = $(if ($Target.IsDefault) { -1 } else { Get-ProfileColorIndex -Id $Target.Id })
-    $swatches = @()
     for ($i = 0; $i -lt $script:Palette.Count; $i++) {
         $sw           = New-Object System.Windows.Forms.Button
         $sw.Location  = New-Object System.Drawing.Point((18 + $i * 40), 92)
@@ -4768,7 +4767,6 @@ function Show-EditDialog {
         })
         $sw.FlatAppearance.BorderSize = $(if ($i -eq $script:EditColor) { 3 } else { 0 })
         $dlg.Controls.Add($sw)
-        $swatches += $sw
     }
     if ($Target.IsDefault) { Add-Label 'Your original account keeps the plain Claude icon.' 128 -Small }
 
