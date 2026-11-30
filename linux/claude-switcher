@@ -477,6 +477,9 @@ def wait_gone(pid, seconds):
 
 
 def stop(profile, grace=8):
+    """Quits the account's Claude with SIGTERM, then SIGKILL if it is still there after grace
+    seconds. False when it was not open, True once it is gone; raises SwitcherError when it will
+    not quit."""
     if not profile.pid:
         return False
     pid = profile.pid
@@ -496,6 +499,7 @@ def stop(profile, grace=8):
 
 
 def restart(profile):
+    """Quits the account if it is open, then starts it again."""
     if profile.pid:
         stop(profile)
         time.sleep(0.5)
@@ -506,6 +510,8 @@ def restart(profile):
 # ------------------------------------------------------------------------------ accounts --
 
 def add_account():
+    """Makes the folder for the next free 'Account N', opens Claude in it to sign in, refreshes the
+    app menu launchers and returns the new profile."""
     name = next_account_name()
     d = PROFILE_ROOT / name
     d.mkdir(parents=True, exist_ok=True)
@@ -516,6 +522,8 @@ def add_account():
 
 
 def rename_account(p, raw):
+    """Changes the account's label; the folder stays. Naming it back to its folder id drops the
+    label. Raises SwitcherError for a name that cannot be used."""
     name = raw.strip()
     err = validate_name(name, p.id)
     if err:
@@ -525,6 +533,9 @@ def rename_account(p, raw):
 
 
 def delete_account(p):
+    """Quits the account if it is open, deletes its folder and its entries in settings.json, and
+    removes its launcher. Refuses Default and anything that is not a direct child of
+    ClaudeProfiles."""
     if p.is_default:
         raise SwitcherError("The Default profile is your original Claude and cannot be deleted here.")
     d = Path(os.path.normpath(str(p.data_dir)))
