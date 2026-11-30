@@ -17,3 +17,8 @@ desktop.ini
 .vscode/
 *.swp
 *~
+
+# What the build and test commands in CONTRIBUTING.md leave in the checkout
+/dist/
+/shots/
+/macos/build/
