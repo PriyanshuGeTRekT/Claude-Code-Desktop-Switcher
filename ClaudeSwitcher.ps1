@@ -269,6 +269,24 @@ function Set-Setting {
     ($bag | ConvertTo-Json -Depth 4) | Set-Content -LiteralPath $script:SettingsPath -Encoding UTF8
 }
 
+<#
+    .SYNOPSIS
+        Builds the object that describes one Claude install.
+    .PARAMETER Kind
+        'Msix' for the Store build, 'Classic' for the installer build ('not found' when
+        -Doctor runs without one).
+    .PARAMETER Exe
+        Full path to Claude.exe.
+    .PARAMETER Version
+        The Store package version, or 'unknown'.
+    .PARAMETER AppUserModelId
+        The Store app's AppUserModelID (<package family>!Claude); $null for the installer
+        build.
+    .PARAMETER DefaultProfilePath
+        The data folder Claude was installed with, for the original account.
+    .OUTPUTS
+        [pscustomobject] with Kind, Exe, Version, AppUserModelId and DefaultProfilePath.
+#>
 function New-InstallInfo {
     param([string]$Kind, [string]$Exe, [string]$Version, [string]$AppUserModelId, [string]$DefaultProfilePath)
     return [pscustomobject]@{
@@ -341,6 +359,24 @@ function Find-ClaudeInstall {
     throw "Could not find the Claude desktop app on this computer.`r`n`r`nIf it is installed somewhere unusual, point at it once and the choice is remembered:`r`n    .\ClaudeSwitcher.ps1 -ClaudePath `"C:\path\to\Claude.exe`""
 }
 
+<#
+    .SYNOPSIS
+        Decides which Claude install to use.
+    .DESCRIPTION
+        Tried in order: the path given on this run (an error when the file does not exist),
+        the ClaudePath saved in settings.json, the InstallCache setting (only with
+        -AllowCache, and only while its exe still exists), then a fresh Find-ClaudeInstall,
+        whose result is saved as the new InstallCache. A given or saved path is always
+        treated as an installer ('Classic') build with its data in %APPDATA%\Claude.
+    .PARAMETER Override
+        A path to Claude.exe given on the command line; empty to skip.
+    .PARAMETER AllowCache
+        Accept the result of an earlier search. Used by -Launch and the link handlers, which
+        run on every click.
+    .OUTPUTS
+        An install object from New-InstallInfo. Throws when Override does not exist or when
+        no install is found.
+#>
 function Resolve-ClaudeInstall {
     param([string]$Override, [switch]$AllowCache)
 
@@ -392,6 +428,22 @@ function Resolve-ClaudeInstall {
 #>
 $script:DataLeftMarker = '.user-data-left.'
 
+<#
+    .SYNOPSIS
+        Follows a .user-data-left marker to where a Claude data folder has moved.
+    .DESCRIPTION
+        See the note above $script:DataLeftMarker. Candidate names come from
+        .user-data-left.<name> files in Path, newest first, plus the lower-cased package
+        family name from AppUserModelId when Path has no config.json. The first
+        %LOCALAPPDATA%\Claude-Data\<name> holding a config.json wins. Names that are not
+        plain folder names are skipped.
+    .PARAMETER Path
+        The data folder Claude was installed with.
+    .PARAMETER AppUserModelId
+        The Store app's AppUserModelID, if any.
+    .OUTPUTS
+        [string] the folder the data is in now, or Path unchanged (also when Path is empty).
+#>
 function Resolve-ClaudeDataPath {
     param([string]$Path, [string]$AppUserModelId)
     if ([string]::IsNullOrWhiteSpace($Path)) { return $Path }
@@ -414,10 +466,32 @@ function Resolve-ClaudeDataPath {
 # The Store package's LocalCache, which receives the package's redirected writes to
 # %LOCALAPPDATA% (see Get-CodeSessionRoot). Anchored on the folder Claude was installed
 # with, which keeps that shape even after the data itself has moved to Claude-Data.
+
+<#
+    .SYNOPSIS
+        Returns the Store package's LocalCache folder.
+    .DESCRIPTION
+        Two levels up from $script:ClaudeApp.DefaultProfilePath (LocalCache\Roaming\Claude),
+        so it stays right after the data itself moves to Claude-Data. Only meaningful for
+        the Store build.
+    .OUTPUTS
+        [string] the LocalCache path.
+#>
 function Get-PackageCachePath {
     return (Split-Path (Split-Path $script:ClaudeApp.DefaultProfilePath -Parent) -Parent)
 }
 
+<#
+    .SYNOPSIS
+        Resolves the Claude install and refreshes the script-scope variables that describe
+        it.
+    .DESCRIPTION
+        Sets $script:ClaudeApp, $script:ClaudeExe and $script:DefaultProfilePath (through
+        Resolve-ClaudeDataPath). The script's -ClaudePath parameter is passed as the
+        override.
+    .PARAMETER AllowCache
+        Passed on to Resolve-ClaudeInstall.
+#>
 function Update-ClaudeInstall {
     param([switch]$AllowCache)
     $script:ClaudeApp          = Resolve-ClaudeInstall -Override $ClaudePath -AllowCache:$AllowCache
