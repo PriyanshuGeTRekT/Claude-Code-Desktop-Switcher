@@ -1227,6 +1227,7 @@ enum Palette {
         (66, 133, 180), (76, 150, 96), (150, 96, 180), (190, 80, 110),
         (60, 150, 150), (90, 110, 200), (200, 150, 50), (80, 86, 100)]
 
+    /// Palette colour `i`, wrapping around the eight colours.
     static func color(_ i: Int) -> NSColor {
         let c = rgb[i % rgb.count]
         return NSColor(srgbRed: c.0 / 255, green: c.1 / 255, blue: c.2 / 255, alpha: 1)
@@ -1246,16 +1247,19 @@ enum Palette {
         return pick
     }
 
+    /// The first letter or digit of the name, upper-cased, or else its first character.
     static func letter(_ name: String) -> String {
         if let c = name.first(where: { $0.isLetter || $0.isNumber }) { return String(c).uppercased() }
         return String(name.prefix(1)).uppercased()
     }
 
+    /// The account's badge: its initial on its colour, or on grey for Default.
     static func badge(for p: Profile, size: CGFloat) -> NSImage {
         let fill = p.isDefault ? NSColor(srgbRed: 0.42, green: 0.42, blue: 0.45, alpha: 1) : color(index(for: p.id))
         return badge(letter: letter(p.name), fill: fill, size: size)
     }
 
+    /// A filled circle `size` points across with `letter` centred on it in white.
     static func badge(letter: String, fill: NSColor, size: CGFloat) -> NSImage {
         NSImage(size: NSSize(width: size, height: size), flipped: false) { r in
             fill.setFill()
@@ -1285,6 +1289,7 @@ enum Palette {
         }
     }
 
+    /// Draws the image into a square bitmap `pixels` wide and returns it as PNG data.
     static func png(_ image: NSImage, pixels: Int) -> Data? {
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8,
                                          samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
