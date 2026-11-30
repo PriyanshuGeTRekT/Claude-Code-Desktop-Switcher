@@ -207,6 +207,14 @@ $script:ScriptPath      = $MyInvocation.MyCommand.Path
 $script:SwitcherVersion = '2.4.2'
 $script:RouterLogPath   = Join-Path $script:SwitcherHome 'sign-in-router.log'
 
+<#
+    .SYNOPSIS
+        Checks that -HandleLink was not combined with any other parameter.
+    .PARAMETER Bound
+        The script's $PSBoundParameters.
+    .OUTPUTS
+        [bool] $true when -HandleLink is absent or is the only parameter bound.
+#>
 function Test-HandleLinkAlone {
     # -HandleLink carries a link from the browser, and Windows hands a quote inside it to
     # this script as separate arguments, so a crafted link can bring parameters of its own.
@@ -3135,8 +3143,23 @@ $script:PendingSignInPath = Join-Path $script:SwitcherHome 'pending-sign-in.json
 $script:HandlerBackupPath = Join-Path $script:SwitcherHome 'claude-handler-backup.json'
 # $script:RouterLogPath is set near the top, where a link arriving with other parameters is refused.
 
+<#
+    .SYNOPSIS
+        Tells whether the user has turned sign-in routing on.
+    .OUTPUTS
+        [bool] $true only when the SignInRouting setting is exactly $true.
+#>
 function Test-SignInRoutingOn { return ((Get-Setting 'SignInRouting') -eq $true) }
 
+<#
+    .SYNOPSIS
+        Appends a timestamped line to sign-in-router.log.
+    .DESCRIPTION
+        The log is deleted and started over once it passes 100 KB. Any failure is ignored.
+        Callers never log a link itself.
+    .PARAMETER Message
+        The text to log.
+#>
 function Write-RouterLog {
     param([string]$Message)
     try {
@@ -3149,6 +3172,18 @@ function Write-RouterLog {
     } catch { }
 }
 
+<#
+    .SYNOPSIS
+        Checks that a link is safe to put in Claude's command line.
+    .DESCRIPTION
+        Accepts only claude:// (case-sensitive) followed by characters RFC 3986 allows in a
+        URI, at most 2048 characters in all, so no quote, backslash, space or control
+        character gets through.
+    .PARAMETER Link
+        The untrusted link.
+    .OUTPUTS
+        [bool]
+#>
 function Test-SafeLink {
     # The link arrives from the browser through the shell, so it is untrusted, and it ends
     # up inside a command line for Claude.exe. Windows PowerShell 5.1 cannot pass an
@@ -3162,6 +3197,17 @@ function Test-SafeLink {
     return ($Link -cmatch "^claude://[A-Za-z0-9._~:/?#\[\]@!\$&'()*+,;=%-]*\z")
 }
 
+<#
+    .SYNOPSIS
+        Tells whether a claude:// link is the end of a browser sign-in.
+    .DESCRIPTION
+        Matches claude://login/... and claude://claude.ai/sso-callback followed by /, ?, #
+        or nothing.
+    .PARAMETER Link
+        The link to check.
+    .OUTPUTS
+        [bool]
+#>
 function Test-SignInLink {
     # Two shapes: claude://login/... on older builds, and claude://claude.ai/sso-callback?...
     # on current ones (Store 2.7032). The boundary after sso-callback keeps a link such as
