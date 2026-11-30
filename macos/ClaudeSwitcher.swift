@@ -42,12 +42,15 @@ enum Loc {
 // MARK: - settings.json (same keys as the Windows switcher)
 
 enum Settings {
+    /// Reads settings.json; an empty dictionary when it is missing or not a JSON object.
     static func load() -> [String: Any] {
         guard let data = try? Data(contentsOf: Loc.settingsFile),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
         return obj
     }
 
+    /// Writes the whole dictionary to settings.json, pretty-printed with sorted keys, and makes the
+    /// file readable by the owner only.
     static func save(_ dict: [String: Any]) throws {
         try FileManager.default.createDirectory(at: Loc.profileRoot, withIntermediateDirectories: true)
         let data = try JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys])
@@ -56,14 +59,18 @@ enum Settings {
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Loc.settingsFile.path)
     }
 
+    /// A top-level value that should be a dictionary (one entry per account), or an empty one when
+    /// it is not.
     static func map(_ key: String) -> [String: Any] { load()[key] as? [String: Any] ?? [:] }
 
+    /// Stores one top-level value and saves; nil removes the key.
     static func set(_ key: String, _ value: Any?) throws {
         var all = load()
         if let value = value { all[key] = value } else { all.removeValue(forKey: key) }
         try save(all)
     }
 
+    /// Stores one account's entry in the dictionary under `key` and saves; nil removes that entry.
     static func setEntry(_ key: String, id: String, value: Any?) throws {
         var all = load()
         var m = all[key] as? [String: Any] ?? [:]
