@@ -534,11 +534,13 @@ function Find-SwitcherUpdate {
 function Install-SwitcherUpdate {
     param([Parameter(Mandatory)]$Found)
     $target = Get-UpdateTarget
+    # Read before the copy: afterwards the installed copy already carries the new version.
+    $previous = Get-UpdateTargetVersion
     Copy-Item -LiteralPath $Found.Path -Destination $target -Force
     try { Unblock-File -LiteralPath $target } catch { }
     Remove-Item -LiteralPath $Found.Path -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $script:UpdateInfoPath -Force -ErrorAction SilentlyContinue
-    Write-UpdateLog "Installed $($Found.Version) over $(Get-UpdateTargetVersion) at $target."
+    Write-UpdateLog "Installed $($Found.Version) over $previous at $target."
 }
 
 function Test-SwitcherRunning {

@@ -73,4 +73,22 @@ try {
 } finally { Remove-Item -LiteralPath $script:InstalledScript -Force -ErrorAction SilentlyContinue }
 Assert ((Get-UpdateTargetVersion) -eq '9.9.9') 'Without an installed copy the running version should be used'
 
+# Installing over the installed copy logs the version it replaced, not the new one.
+$node = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Install-SwitcherUpdate'}, $true)
+if (-not $node) { throw 'Missing function: Install-SwitcherUpdate' }
+. ([scriptblock]::Create($node.Extent.Text))
+$script:UpdateLog = @()
+function Write-UpdateLog { param($Message) $script:UpdateLog += $Message }
+$script:InstalledScript = New-TempFileName -Suffix '.ps1'
+$script:UpdateInfoPath  = New-TempFileName -Suffix '.json'
+$download = New-TempFileName -Suffix '.ps1'
+try {
+    [IO.File]::WriteAllText($script:InstalledScript, "`$script:SwitcherVersion = '2.1.0'`r`n")
+    [IO.File]::WriteAllText($download, "`$script:SwitcherVersion = '2.2.0'`r`n")
+    Install-SwitcherUpdate -Found @{ Version = '2.2.0'; Path = $download }
+    Assert ((Get-UpdateTargetVersion) -eq '2.2.0') 'Update not copied over the installed copy'
+    Assert (-not (Test-Path -LiteralPath $download)) 'Downloaded file left behind'
+    Assert ($script:UpdateLog[-1] -like 'Installed 2.2.0 over 2.1.0 at *') "Update log: $($script:UpdateLog[-1])"
+} finally { Remove-Item -LiteralPath $script:InstalledScript, $download -Force -ErrorAction SilentlyContinue }
+
 Write-Output 'PASS: published checksum parsing, version line, version order, downloaded script accepted or refused (checksum, parse), no version for old releases, update target, the version of the target.'
