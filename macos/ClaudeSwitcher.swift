@@ -945,6 +945,10 @@ enum Router {
         return "as an argument (Apple Event status \(status))"
     }
 
+    /// What the app does with a claude:// link macOS hands it. Refuses unsafe links. With routing
+    /// off, or for a link that is not a sign-in and has no Open Other Links In account, it goes to
+    /// Default; otherwise to the account `select` picks, falling back to Default. With routing on,
+    /// the handler is taken back afterwards.
     static func handle(_ link: String) {
         guard isSafe(link) else { log("Refused a claude:// link that failed validation."); return }
         func toDefault(_ note: String) {
@@ -973,16 +977,22 @@ enum Router {
     }
 
     // The handler itself.
+    /// The app macOS currently opens claude:// links with.
     static func handlerURL() -> URL? { NSWorkspace.shared.urlForApplication(toOpen: URL(string: "claude://")!) }
+    /// That app's name, or "nothing" when no app is set.
     static func handlerName() -> String {
         guard let u = handlerURL() else { return "nothing" }
         return (Bundle(url: u)?.object(forInfoDictionaryKey: "CFBundleName") as? String) ?? u.deletingPathExtension().lastPathComponent
     }
+    /// True when the claude:// handler has this app's bundle id.
     static func isOurs() -> Bool {
         guard let u = handlerURL() else { return false }
         return Bundle(url: u)?.bundleIdentifier == Bundle.main.bundleIdentifier
     }
 
+    /// Makes `app` the claude:// handler, falling back to the older Launch Services call when the
+    /// newer one fails or times out, then waits up to 5 s for macOS to report the change. Throws
+    /// when macOS keeps another app. Not for the main thread.
     static func setHandler(_ app: URL) throws {
         guard let id = Bundle(url: app)?.bundleIdentifier else { throw SwitcherError("\(app.path) is not an app.") }
         _ = LSRegisterURL(app as CFURL, true)
@@ -1005,6 +1015,8 @@ enum Router {
         throw SwitcherError("macOS kept \(handlerName()) as the claude:// handler" + (failure.map { " (\($0.localizedDescription))" } ?? "") + ".")
     }
 
+    /// Turns routing on and makes this app the claude:// handler. Throws when not run from the .app
+    /// bundle.
     static func enable() throws {
         let me = Bundle.main.bundleURL
         guard me.pathExtension == "app" else { throw SwitcherError("Run this from Claude Profile Switcher.app: macOS hands links to apps, not to a loose program.") }
@@ -1050,6 +1062,7 @@ enum Router {
         try? p.run()
     }
 
+    /// Takes the handler back every half second for `seconds`.
     static func holdLoop(_ seconds: Double) {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
@@ -1058,6 +1071,8 @@ enum Router {
         }
     }
 
+    /// A few lines on routing: whether it is on, which app opens claude:// links, where other links
+    /// go, and any account waiting to sign in.
     static func statusText() -> String {
         var out = ["Sign-in routing:  \(isOn() ? "on" : "off")",
                    "claude:// links open in: \(handlerName())",
