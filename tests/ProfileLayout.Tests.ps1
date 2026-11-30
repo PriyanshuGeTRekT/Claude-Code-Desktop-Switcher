@@ -93,6 +93,24 @@ try {
     Move-LegacyProfileFolder
     Assert ((Test-Path (Join-Path (& $new 'Personal') 'config.json')) -and (Test-Junction (& $old 'Personal'))) 'Junction treated as a profile to move'
 
+    # Deleting a profile on the Store build also deletes its part in the package's LocalCache.
+    $node = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Remove-ClaudeProfile'}, $true)
+    if (-not $node) { throw 'Missing function: Remove-ClaudeProfile' }
+    . ([scriptblock]::Create($node.Extent.Text))
+    function Remove-ProfileShortcuts { param($Label) }
+    function Set-ProfileLabel { param($Id, $Label) }
+    function Set-ProfileMapEntry { param($Setting, $Id, $Value) }
+    function Sync-Watchdog { }
+    $script:IconDir = Join-Path $script:ProfileRoot '.switcher\icons'
+    $gone = Join-Path $cache 'Local\ClaudeProfile-Gone'
+    $other = Join-Path $cache 'Local\ClaudeProfile-Gone2'
+    New-Item -ItemType Directory -Path (& $new 'Gone'), $gone, $other -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $gone 'config.json'), '{}')
+    Remove-ClaudeProfile -Target (Resolve-ClaudeProfile -Name 'Gone' -SkipStatus)
+    Assert (-not (Test-Path -LiteralPath (& $new 'Gone'))) 'Deleted profile folder still there'
+    Assert (-not (Test-Path -LiteralPath $gone)) 'Store-redirected part of a deleted profile left behind'
+    Assert (Test-Path -LiteralPath $other) 'Another profile''s redirected part deleted'
+
     Write-Output 'PASS: profiles directly under LOCALAPPDATA, old place still found, empty leftover ignored, listing, taken names, one-time move (junction left at the old place, running, non-empty and empty targets, Store redirect, skipped moves logged).'
 } finally {
     $env:LOCALAPPDATA = $originalLocal
