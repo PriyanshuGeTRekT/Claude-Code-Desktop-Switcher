@@ -124,6 +124,9 @@ check "an unknown name is refused, listing the accounts" '[ "$status" -ne 0 ] &&
 out="$(sw --quit Work)"
 check "--quit reports it" 'echo "$out" | grep -q "Quit .Work."'
 check "Work is no longer open" 'wait_open "Work" closed'
+mkdir -p "$P/Account 2 b"; sw --launch "Account 2 b" >/dev/null
+check "an account whose folder name extends another's shows as open itself" 'wait_open "Account 2 b" open && sw --list | grep "^Work" | grep -q "not open"'
+sw --quit "Account 2 b" >/dev/null; wait_open "Account 2 b" closed; rm -rf "$P/Account 2 b"
 check "--quit on a closed account says so" 'sw --quit Work | grep -q "was not open"'
 check "Default is still open" 'sw --list | grep "^Default" | grep -q "open (pid"'
 check "Default cannot be deleted" '! sw --delete Default >/dev/null'

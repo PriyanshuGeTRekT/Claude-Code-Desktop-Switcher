@@ -205,7 +205,9 @@ enum Processes {
         let given = ClaudeApp.executable(of: app)
         var exes = [given]
         if let r = realpath(given, nil) { exes.append(String(cString: r)); free(r) }
-        let flags = profileIDs.filter { $0 != defaultID }.map { ($0, "--user-data-dir=" + Loc.profileDir($0).path) }
+        // Longest first: the command line of "Account 2 Work" also holds "Account 2" and a space.
+        let flags: [(String, String)] = profileIDs.filter { $0 != defaultID }.map { ($0, "--user-data-dir=" + Loc.profileDir($0).path) }
+            .sorted { $0.1.count > $1.1.count }
         var map: [String: pid_t] = [:]
         for line in psLines() {
             let t = line.trimmingCharacters(in: .whitespaces)
