@@ -27,8 +27,12 @@ PY
 
 install -m 755 "$here/claude-switcher" "$out/claude-switcher"
 
+# Staging folders for the .deb and the tarball, removed again however the build ends.
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
 # .deb, xz-compressed: zstd (the newer default) is not understood by older dpkg
-pkg="$(mktemp -d)/claude-profile-switcher_${version}_all"
+pkg="$work/deb/claude-profile-switcher_${version}_all"
 install -Dm 755 "$here/claude-switcher" "$pkg/usr/bin/claude-switcher"
 mkdir -p "$pkg/usr/share/icons/hicolor/scalable/apps" "$pkg/usr/share/applications" "$pkg/usr/share/doc/claude-profile-switcher" "$pkg/DEBIAN"
 icon "$pkg/usr/share/icons/hicolor/scalable/apps/claude-profile-switcher.svg"
@@ -66,7 +70,7 @@ EOF
 dpkg-deb --root-owner-group -Zxz --build "$pkg" "$out/claude-profile-switcher_all.deb" >/dev/null
 
 # tarball
-tarroot="$(mktemp -d)/ClaudeProfileSwitcher-linux"
+tarroot="$work/tar/ClaudeProfileSwitcher-linux"
 mkdir -p "$tarroot"
 install -m 755 "$here/claude-switcher" "$tarroot/claude-switcher"
 install -m 755 "$here/install.sh" "$tarroot/install.sh"
