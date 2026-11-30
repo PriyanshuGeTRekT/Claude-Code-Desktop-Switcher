@@ -1034,6 +1034,22 @@ function Resolve-ClaudeProfile {
     return $hit
 }
 
+<#
+    .SYNOPSIS
+        Checks whether a name can be used for a profile.
+    .DESCRIPTION
+        Refuses an empty name, characters Windows forbids in file names, a leading dot, a
+        trailing dot or space, reserved device names, more than 40 characters, 'Add
+        account', and any id or display name already in use. For a new profile it also
+        refuses a name whose folder already exists in either layout.
+    .PARAMETER Name
+        The proposed name.
+    .PARAMETER ExceptId
+        The id of a profile being renamed: its own current name is then not counted as
+        taken, and the folder check is skipped.
+    .OUTPUTS
+        [string] the reason the name is refused, or $null when it can be used.
+#>
 function Test-ProfileName {
     param([string]$Name, [string]$ExceptId)
     if ([string]::IsNullOrWhiteSpace($Name))              { return 'Name cannot be empty.' }
@@ -1055,6 +1071,16 @@ function Test-ProfileName {
     return $null
 }
 
+<#
+    .SYNOPSIS
+        Creates the folder for a new profile.
+    .DESCRIPTION
+        The name is not checked here; callers run Test-ProfileName first.
+    .PARAMETER Name
+        Used as the new profile id.
+    .OUTPUTS
+        The new profile object.
+#>
 function New-ClaudeProfile {
     param([Parameter(Mandatory)][string]$Name)
     $path = Get-ProfilePath -Id $Name
@@ -1062,6 +1088,12 @@ function New-ClaudeProfile {
     return (Resolve-ClaudeProfile -Name $Name -SkipStatus)
 }
 
+<#
+    .SYNOPSIS
+        Returns the first free 'Account <n>' name, counting from 2.
+    .OUTPUTS
+        [string]
+#>
 function Get-NextAccountName {
     # New accounts are created before anyone knows which login will go in them, so they
     # start out numbered after Default and can be renamed once signed in.
@@ -1070,6 +1102,15 @@ function Get-NextAccountName {
     }
 }
 
+<#
+    .SYNOPSIS
+        Creates the next numbered profile and opens Claude in it.
+    .DESCRIPTION
+        The profile is empty, so Claude starts at its sign-in screen. Start-ClaudeProfile
+        leaves the started process in $script:LaunchedProcess.
+    .OUTPUTS
+        The new profile object.
+#>
 function Add-ClaudeAccount {
     $created = New-ClaudeProfile -Name (Get-NextAccountName)
     # Straight to the sign-in screen: there is nothing else to do with an empty profile.
@@ -3200,6 +3241,16 @@ if ($AddAccount) {
 
 # A name typed on the command line. -Launch used to create a fresh, empty profile for a
 # typo, so a misspelling quietly became a new account; now it is an error that lists them.
+
+<#
+    .SYNOPSIS
+        Finds a profile named on the command line, or throws an error listing the ones there
+        are.
+    .PARAMETER Name
+        An id or display name.
+    .OUTPUTS
+        The profile object.
+#>
 function Resolve-ProfileOrThrow {
     param([Parameter(Mandatory)][string]$Name)
     $target = Resolve-ClaudeProfile -Name $Name -SkipStatus
