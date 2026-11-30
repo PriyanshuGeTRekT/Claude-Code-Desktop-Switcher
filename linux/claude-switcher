@@ -1172,7 +1172,9 @@ def redact(text):
     user = os.environ.get("USER") or Path.home().name
     if not user:
         return text
-    return re.sub(re.escape(user), "<user>", text, flags=re.I)
+    # Only where it stands alone, as in /home/<user>/: a short name such as "pi" would
+    # otherwise also be cut out of the middle of words, turning "pid 123" into "<user>d 123".
+    return re.sub(r"(?<![A-Za-z0-9])%s(?![A-Za-z0-9])" % re.escape(user), "<user>", text, flags=re.I)
 
 
 def doctor():
