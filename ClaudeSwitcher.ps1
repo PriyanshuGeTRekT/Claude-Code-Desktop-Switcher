@@ -515,6 +515,14 @@ $script:ReleaseBase    = 'https://github.com/PriyanshuGeTRekT/Claude-Code-Deskto
 $script:UpdateInfoPath = Join-Path $script:SwitcherHome 'update-available.json'
 $script:UpdateLogPath  = Join-Path $script:SwitcherHome 'update.log'
 
+<#
+    .SYNOPSIS
+        Appends a timestamped line to update.log.
+    .DESCRIPTION
+        The log is deleted and started over once it passes 100 KB. Any failure is ignored.
+    .PARAMETER Message
+        The text to log.
+#>
 function Write-UpdateLog {
     param([string]$Message)
     try {
@@ -528,6 +536,20 @@ function Write-UpdateLog {
 
 # The sha256sum line for one file name in a SHA256SUMS.txt, with or without the binary
 # marker (*) in front of the name.
+
+<#
+    .SYNOPSIS
+        Finds one file's SHA-256 in the text of a SHA256SUMS.txt.
+    .DESCRIPTION
+        Reads sha256sum-style lines, with or without the '*' binary marker before the file
+        name.
+    .PARAMETER Sums
+        The checksum file's contents.
+    .PARAMETER File
+        The file name to look up; matched exactly.
+    .OUTPUTS
+        [string] the hash in lower case, or $null when the file is not listed.
+#>
 function Get-PublishedHash {
     param([string]$Sums, [Parameter(Mandatory)][string]$File)
     foreach ($line in @($Sums -split "`r?`n")) {
@@ -536,6 +558,15 @@ function Get-PublishedHash {
     return $null
 }
 
+<#
+    .SYNOPSIS
+        Reads the $script:SwitcherVersion value out of a copy of this script's text.
+    .PARAMETER Text
+        The full script text.
+    .OUTPUTS
+        [string] the version, or $null when there is no version line (releases before
+        2.3.0).
+#>
 function Get-ScriptVersion {
     param([string]$Text)
     if ($Text -match "(?m)^\`$script:SwitcherVersion\s*=\s*'([^']+)'") { return $Matches[1] }
@@ -544,6 +575,20 @@ function Get-ScriptVersion {
 
 # -1, 0 or 1 for A against B, on the dotted numbers; anything after them (a pre-release
 # tag) is ignored, and missing parts count as 0.
+
+<#
+    .SYNOPSIS
+        Compares two dotted version strings.
+    .DESCRIPTION
+        Only the leading digits and dots count: anything from the first other character on
+        (a pre-release tag) is ignored, and missing parts count as 0.
+    .PARAMETER A
+        The first version.
+    .PARAMETER B
+        The version to compare it with.
+    .OUTPUTS
+        [int] -1 when A is older than B, 0 when they are equal, 1 when A is newer.
+#>
 function Compare-SwitcherVersion {
     param([Parameter(Mandatory)][string]$A, [Parameter(Mandatory)][string]$B)
     $pa = @(($A -replace '[^0-9.].*$', '') -split '\.' | Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ })
