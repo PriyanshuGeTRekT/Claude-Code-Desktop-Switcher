@@ -392,6 +392,8 @@ enum Accounts {
         for key in ["Labels", "Colors", "ChosenColors", "ProfileArgs", "ProfileEnv", "KeepRunning"] {
             try? Settings.setEntry(key, id: p.id, value: nil)
         }
+        // Left behind, Open Other Links In would pass to the next account added under this folder name.
+        if (Settings.load()["OpenLinksIn"] as? String) == p.id { try? Settings.set("OpenLinksIn", nil) }
         try? Watchdog.sync()
     }
 }

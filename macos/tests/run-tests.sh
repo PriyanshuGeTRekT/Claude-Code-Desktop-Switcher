@@ -137,10 +137,12 @@ check "Work is no longer open" 'wait_open "Work" closed'
 check "--quit on a closed account says so" 'sw --quit Work | grep -q "was not open"'
 check "Default is still open" 'sw --list | grep "^Default" | grep -q "open (pid"'
 check "Default cannot be deleted" '! sw --delete Default >/dev/null'
+sw --open-links-in Work >/dev/null
 out="$(sw --delete Work)"
 check "--delete reports it" 'echo "$out" | grep -q "Deleted .Work."'
 check "its folder is gone" '[ ! -d "$CLAUDE_SWITCHER_SUPPORT_DIR/ClaudeProfiles/Account 2" ]'
 check "its label is gone from settings.json" '! grep -q "\"Account 2\"" "$CLAUDE_SWITCHER_SUPPORT_DIR/ClaudeProfiles/settings.json"'
+check "... and so is Open Other Links In, which named it" '! grep -q OpenLinksIn "$P/settings.json"'
 check "an unknown option is refused" '! sw --bogus >/dev/null'
 sw --quit Default >/dev/null
 
