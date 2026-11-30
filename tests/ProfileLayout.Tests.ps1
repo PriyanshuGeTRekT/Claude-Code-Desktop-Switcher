@@ -48,6 +48,23 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $env:LOCALAPPDATA 'ClaudeProfileSwitcher') -Force | Out-Null
     Assert (@(Get-ProfileList -SkipStatus).Count -eq 3) 'A folder that is not a profile was listed'
 
+    # Add account numbers new accounts after Default, skipping any number in use as a
+    # folder or as another account's name. A typed name that matches nothing lists them all.
+    foreach ($name in @('Get-NextAccountName', 'Resolve-ProfileOrThrow')) {
+        $node = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name}, $true)
+        if (-not $node) { throw "Missing function: $name" }
+        . ([scriptblock]::Create($node.Extent.Text))
+    }
+    Assert ((Get-NextAccountName) -eq 'Account 2') "First new account: $(Get-NextAccountName)"
+    New-Item -ItemType Directory -Path (& $new 'Account 2') -Force | Out-Null
+    [IO.File]::WriteAllText($script:SettingsPath, '{"Labels":{"Work":"Account 3"}}')
+    Assert ((Get-NextAccountName) -eq 'Account 4') "Numbers in use not skipped: $(Get-NextAccountName)"
+    Assert ((Resolve-ProfileOrThrow -Name 'Account 3').Id -eq 'Work') 'Account not found by its name'
+    $msg = ''
+    try { Resolve-ProfileOrThrow -Name 'Nope' | Out-Null } catch { $msg = $_.Exception.Message }
+    Assert ($msg -like "*no Claude profile called 'Nope'*Profiles: Default, Account 2, Busy, Account 3") "Unknown name: $msg"
+    Remove-Item -LiteralPath (& $new 'Account 2'), $script:SettingsPath -Force
+
     # Names already taken in either place are refused.
     Assert ((Test-ProfileName -Name 'Work') -like '*already exists*') 'Existing profile name accepted'
     New-Item -ItemType File -Path (& $new 'Taken') -Force | Out-Null
