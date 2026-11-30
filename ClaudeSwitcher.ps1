@@ -2538,6 +2538,14 @@ $script:WatchdogStatePath = Join-Path $script:SwitcherHome 'watchdog-state.json'
 $script:UserQuitMarkers    = @('beforeQuit: handler fired', 'willQuit: handler fired')
 $script:ForcedCloseMarkers = @('Windows session ending', 'going down for update', 'beforeQuitForUpdate', '[stealth-update]')
 
+<#
+    .SYNOPSIS
+        Appends a timestamped line to watchdog.log.
+    .DESCRIPTION
+        The log is deleted and started over once it passes 100 KB. Any failure is ignored.
+    .PARAMETER Message
+        The text to log.
+#>
 function Write-WatchdogLog {
     param([string]$Message)
     try {
@@ -2551,6 +2559,18 @@ function Write-WatchdogLog {
 
 # 'forced', 'user' or 'unknown', from the tail of an account's main.log, newest line
 # first. No recognisable line at all means leave the account alone.
+
+<#
+    .SYNOPSIS
+        Tells from the end of a profile's main.log how Claude last closed.
+    .DESCRIPTION
+        Reads the lines newest first. The first line holding a user-quit marker gives
+        'user'; one holding a forced-close marker (session end or update) gives 'forced'.
+    .PARAMETER LogTail
+        The last lines of main.log, oldest first.
+    .OUTPUTS
+        'forced', 'user' or 'unknown'.
+#>
 function Get-ClaudeExitKind {
     param([string[]]$LogTail)
     for ($i = $LogTail.Count - 1; $i -ge 0; $i--) {
@@ -2561,6 +2581,19 @@ function Get-ClaudeExitKind {
     return 'unknown'
 }
 
+<#
+    .SYNOPSIS
+        Reads the last lines of a profile's logs\main.log.
+    .DESCRIPTION
+        The log is looked for under Get-ProfileDataPath, so the Store build's redirected
+        copy is used.
+    .PARAMETER Target
+        A profile object.
+    .PARAMETER Lines
+        How many lines to read. Default 40.
+    .OUTPUTS
+        [string[]] the lines; empty when there is no log.
+#>
 function Get-ProfileLogTail {
     param([Parameter(Mandatory)]$Target, [int]$Lines = 40)
     $log = Join-Path (Get-ProfileDataPath -Target $Target) 'logs\main.log'
@@ -2568,6 +2601,12 @@ function Get-ProfileLogTail {
     return @(Get-Content -LiteralPath $log -Tail $Lines -ErrorAction SilentlyContinue)
 }
 
+<#
+    .SYNOPSIS
+        Returns the profiles marked to be kept running.
+    .OUTPUTS
+        [hashtable] of profile id to $true, for KeepRunning entries that are exactly $true.
+#>
 function Get-KeptProfiles {
     $kept = @{}
     foreach ($e in (Get-ProfileMap -Setting 'KeepRunning').GetEnumerator()) { if ($e.Value -eq $true) { $kept[$e.Key] = $true } }
