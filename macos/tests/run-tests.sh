@@ -108,6 +108,7 @@ sw --launch Default >/dev/null
 check "Default opened" 'wait_open "Default" open'
 check "Default was started without --user-data-dir" 'grep -q "args=\[\]" "$log"'
 check "both show as open" '[ "$(sw --list | grep -c "open (pid")" = 2 ]'
+check "--claude-path refuses a folder that is not an app" '! sw --claude-path "$root/Fake Apps" >/dev/null && ! grep -qs ClaudePath "$P/settings.json"'
 
 echo "== flags and environment per account"
 cat > "$CLAUDE_SWITCHER_SUPPORT_DIR/ClaudeProfiles/settings.json" <<'EOF'
