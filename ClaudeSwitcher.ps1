@@ -226,12 +226,35 @@ if (-not (Test-HandleLinkAlone -Bound $PSBoundParameters)) {
     return
 }
 
+<#
+    .SYNOPSIS
+        Reads one top-level value from settings.json.
+    .DESCRIPTION
+        Returns $null when the file is missing, cannot be parsed, or has no such key.
+    .PARAMETER Name
+        The top-level property to read.
+    .OUTPUTS
+        The value as ConvertFrom-Json produced it (string, number, bool, array or
+        PSCustomObject), or $null.
+#>
 function Get-Setting {
     param([Parameter(Mandatory)][string]$Name)
     if (-not (Test-Path -LiteralPath $script:SettingsPath)) { return $null }
     try { return (Get-Content -LiteralPath $script:SettingsPath -Raw | ConvertFrom-Json).$Name } catch { return $null }
 }
 
+<#
+    .SYNOPSIS
+        Writes one top-level value to settings.json, keeping the others.
+    .DESCRIPTION
+        Reads the existing file into a hashtable (an unreadable file counts as empty), sets
+        the key, creates %LOCALAPPDATA%\ClaudeProfiles if needed and rewrites the whole file
+        as UTF-8 JSON (depth 4). A $null value is stored as null, not removed.
+    .PARAMETER Name
+        The top-level property to write.
+    .PARAMETER Value
+        The value to store; anything ConvertTo-Json can write.
+#>
 function Set-Setting {
     param([Parameter(Mandatory)][string]$Name, $Value)
     $bag = @{}
@@ -1102,6 +1125,18 @@ function Get-PaletteColor {
 
 # One setting's map of profile id to value, as a hashtable. Used for Colors, ChosenColors,
 # ProfileEnv and ProfileArgs, which all have that shape.
+
+<#
+    .SYNOPSIS
+        Reads a per-profile setting as a hashtable of profile id to value.
+    .DESCRIPTION
+        For settings shaped as { "<profile id>": value }: Colors, ChosenColors, ProfileEnv,
+        ProfileArgs and KeepRunning.
+    .PARAMETER Setting
+        Name of the setting in settings.json.
+    .OUTPUTS
+        [hashtable] keyed by profile id; empty when the setting is absent.
+#>
 function Get-ProfileMap {
     param([Parameter(Mandatory)][string]$Setting)
     $map = @{}
@@ -1110,6 +1145,18 @@ function Get-ProfileMap {
     return $map
 }
 
+<#
+    .SYNOPSIS
+        Sets or removes one profile's entry in a per-profile setting.
+    .DESCRIPTION
+        A $null value removes the entry. The whole map is written back with Set-Setting.
+    .PARAMETER Setting
+        Name of the setting in settings.json.
+    .PARAMETER Id
+        The profile id the entry belongs to.
+    .PARAMETER Value
+        The value to store, or $null to remove the entry.
+#>
 function Set-ProfileMapEntry {
     param([Parameter(Mandatory)][string]$Setting, [Parameter(Mandatory)][string]$Id, $Value)
     $map = Get-ProfileMap -Setting $Setting
