@@ -1143,6 +1143,21 @@ function Show-ProfileWindow {
 # Runs $Action with the profile's ProfileEnv variables set in this process, so the Claude
 # it starts inherits them, then puts the previous values back (or removes them), so a
 # later launch of another profile from this process does not get them too.
+
+<#
+    .SYNOPSIS
+        Runs a script block with a profile's environment variables set in this process.
+    .DESCRIPTION
+        The variables come from the ProfileEnv setting; names that are not valid identifiers
+        are skipped. Afterwards each variable gets its previous value back, or is removed if
+        it was not set before.
+    .PARAMETER Id
+        The profile id.
+    .PARAMETER Action
+        The script block to run, typically one that starts Claude.
+    .OUTPUTS
+        Whatever Action returns.
+#>
 function Invoke-WithProfileEnv {
     param([Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][scriptblock]$Action)
     $saved = @{}
@@ -1168,6 +1183,20 @@ function Invoke-WithProfileEnv {
 # "NAME=value" lines, as typed in the Edit dialog, to the map ProfileEnv stores. Lines
 # that are blank or start with # are skipped; the rest must have a valid name before the
 # first = and are reported back, not silently dropped.
+
+<#
+    .SYNOPSIS
+        Parses the NAME=value lines typed in the Edit dialog.
+    .DESCRIPTION
+        Lines are trimmed; blank lines and lines starting with # are skipped. The name is
+        the text before the first = and must be a letter or _ followed by letters, digits or
+        _; the value is the rest of the line. A later line with the same name wins.
+    .PARAMETER Text
+        The text box contents.
+    .OUTPUTS
+        [pscustomobject] with Vars (an ordered dictionary of name to value) and Invalid (the
+        lines that were refused).
+#>
 function ConvertFrom-EnvLines {
     param([string]$Text)
     $vars = [ordered]@{}
@@ -1183,6 +1212,14 @@ function ConvertFrom-EnvLines {
     return [pscustomobject]@{ Vars = $vars; Invalid = $invalid }
 }
 
+<#
+    .SYNOPSIS
+        Turns a stored ProfileEnv map back into NAME=value lines.
+    .PARAMETER Vars
+        A dictionary, or a PSCustomObject as read from settings.json.
+    .OUTPUTS
+        [string] the lines joined with CRLF; empty when Vars is empty or $null.
+#>
 function ConvertTo-EnvLines {
     param($Vars)
     if (-not $Vars) { return '' }
@@ -1197,6 +1234,19 @@ function ConvertTo-EnvLines {
 # A string is used as typed; array items are quoted when they need it. They go on every
 # launch of that account, so shortcuts pick them up without being made again. A line
 # break cannot be part of a command line, so it becomes a space.
+
+<#
+    .SYNOPSIS
+        Returns a profile's extra command line flags from the ProfileArgs setting.
+    .DESCRIPTION
+        A string is used as typed. Array items are joined with spaces, and an item
+        containing whitespace or a quote is quoted, with inner quotes escaped. Line breaks
+        become spaces.
+    .PARAMETER Id
+        The profile id.
+    .OUTPUTS
+        [string] the flags; empty when none are set.
+#>
 function Get-ProfileArgs {
     param([Parameter(Mandatory)][string]$Id)
     $raw = (Get-Setting 'ProfileArgs').$Id
@@ -1210,6 +1260,22 @@ function Get-ProfileArgs {
 # The command line for one launch of an account: its folder, its extra flags, then the
 # link, if any. Default on the Store build never comes here: it starts through the shell,
 # which takes no flags.
+
+<#
+    .SYNOPSIS
+        Builds the Claude.exe command line for one launch of a profile.
+    .DESCRIPTION
+        In order: --user-data-dir with the folder (when Path is given), the profile's extra
+        flags, then the quoted link.
+    .PARAMETER Id
+        The profile id, used to look up its extra flags.
+    .PARAMETER Path
+        The profile folder; leave empty for Default, which uses Claude's own folder.
+    .PARAMETER Link
+        A claude:// link to pass on, already accepted by Test-SafeLink.
+    .OUTPUTS
+        [string] the arguments.
+#>
 function Get-LaunchArgLine {
     param([Parameter(Mandatory)][string]$Id, [string]$Path, [string]$Link)
     $parts = New-Object System.Collections.Generic.List[string]
