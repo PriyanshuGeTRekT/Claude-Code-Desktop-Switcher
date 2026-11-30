@@ -250,6 +250,8 @@ def list_profiles(status=True):
 
 
 def resolve(name, status=True):
+    """Finds an account by folder id, then by exact name, then by name ignoring case; None when
+    nothing matches."""
     allp = list_profiles(status)
     for test in (lambda p: p.id == name, lambda p: p.name == name, lambda p: p.name.lower() == name.lower()):
         for p in allp:
@@ -259,6 +261,7 @@ def resolve(name, status=True):
 
 
 def resolve_or_throw(name):
+    """Like resolve, but raises SwitcherError listing the known names when nothing matches."""
     p = resolve(name)
     if p:
         return p
@@ -267,6 +270,9 @@ def resolve_or_throw(name):
 
 
 def validate_name(raw, except_id):
+    """Why raw cannot be used as an account name, or None when it can. except_id is the account
+    being renamed, whose own id and name do not count as taken; None means a new account, which
+    also needs its folder name to be free."""
     name = raw.strip()
     if not name:
         return "Name cannot be empty."
@@ -283,6 +289,7 @@ def validate_name(raw, except_id):
 
 
 def next_account_name():
+    """The first free name of the form 'Account N', counting from 2, for a new account."""
     n = 2
     while validate_name("Account %d" % n, None):
         n += 1
