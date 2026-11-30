@@ -8,6 +8,10 @@ on:
     paths: ['macos/**', '.github/workflows/macos.yml']
   workflow_dispatch:
 
+# The jobs only read the code and upload artifacts, which needs no write access.
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     name: Build, test and screenshot
