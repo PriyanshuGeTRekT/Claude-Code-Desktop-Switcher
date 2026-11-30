@@ -2029,8 +2029,12 @@ function Uninstall-Switcher {
 # identifies a reporter (the issue templates ask for that).
 function Hide-UserName {
     param([string]$Text)
-    if (-not $env:USERNAME) { return $Text }
-    return ($Text -replace ('(?i)' + [regex]::Escape($env:USERNAME)), '<user>')
+    # The profile folder's name too: it keeps the old name after an account is renamed, and
+    # can differ from it from the start. Longest first, so neither leaves part of the other.
+    $names = @($env:USERNAME, $(if ($env:USERPROFILE) { Split-Path $env:USERPROFILE -Leaf })) |
+             Where-Object { $_ } | Sort-Object { $_.Length } -Descending
+    foreach ($n in $names) { $Text = $Text -replace ('(?i)' + [regex]::Escape($n)), '<user>' }
+    return $Text
 }
 
 function Get-LogTailText {
