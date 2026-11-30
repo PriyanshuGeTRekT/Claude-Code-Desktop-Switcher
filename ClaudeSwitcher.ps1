@@ -647,6 +647,20 @@ function New-TempFileName {
 
 # Looks at the latest release. Returns @{ Version; Path } for a newer script, downloaded
 # and verified into a temporary file, or $null when the installed one is current.
+
+<#
+    .SYNOPSIS
+        Checks the latest GitHub release for a newer copy of the switcher.
+    .DESCRIPTION
+        Fetches SHA256SUMS.txt first; when the update target already has the published hash,
+        nothing else is fetched. Otherwise the script is downloaded to a temp file and
+        checked with Test-DownloadedScript, and kept only when its version is newer than the
+        update target's. Throws when the release lists no checksum for ClaudeSwitcher.ps1,
+        on a download error, or when the check fails.
+    .OUTPUTS
+        A hashtable with Version and Path (the checked temp file), or $null when there is
+        nothing newer.
+#>
 function Find-SwitcherUpdate {
     $sumsPath = New-TempFileName -Suffix '.txt'
     try {
@@ -673,6 +687,15 @@ function Find-SwitcherUpdate {
     return @{ Version = $found; Path = $scriptPath }
 }
 
+<#
+    .SYNOPSIS
+        Puts a downloaded update in place of the update target.
+    .DESCRIPTION
+        Copies the file over Get-UpdateTarget, unblocks it, deletes the temp file and
+        update-available.json, and writes a line to update.log.
+    .PARAMETER Found
+        The result of Find-SwitcherUpdate.
+#>
 function Install-SwitcherUpdate {
     param([Parameter(Mandatory)]$Found)
     $target = Get-UpdateTarget
@@ -683,6 +706,14 @@ function Install-SwitcherUpdate {
     Write-UpdateLog "Installed $($Found.Version) over $(Get-UpdateTargetVersion) at $target."
 }
 
+<#
+    .SYNOPSIS
+        Tells whether a switcher window or tray is running in this session.
+    .DESCRIPTION
+        Checks for the Local\ClaudeProfileSwitcher mutex that the window holds.
+    .OUTPUTS
+        [bool]
+#>
 function Test-SwitcherRunning {
     $existing = $null
     return [System.Threading.Mutex]::TryOpenExisting('Local\ClaudeProfileSwitcher', [ref]$existing)
@@ -3524,6 +3555,14 @@ function Invoke-RestartProfile {
 $script:UpdateAvailable  = $null
 $script:RestartAfterExit = $false
 
+<#
+    .SYNOPSIS
+        Loads the result of the background update check into $script:UpdateAvailable.
+    .DESCRIPTION
+        Reads update-available.json and keeps its version only when it is newer than the
+        update target's. Otherwise, or when the file is missing or unreadable,
+        $script:UpdateAvailable is $null.
+#>
 function Read-UpdateInfo {
     $script:UpdateAvailable = $null
     if (-not (Test-Path -LiteralPath $script:UpdateInfoPath)) { return }
@@ -3535,6 +3574,15 @@ function Read-UpdateInfo {
 
 # In a process of its own, with this same script, so a slow connection never freezes
 # the window. The result lands in update-available.json.
+
+<#
+    .SYNOPSIS
+        Starts the update check in a separate, hidden process.
+    .DESCRIPTION
+        Saves the time as LastUpdateCheck, then runs this script with -CheckUpdate through a
+        headless conhost (Windows 10 1809 and later) or a hidden PowerShell. It does not
+        wait; the result lands in update-available.json.
+#>
 function Start-UpdateCheck {
     Set-Setting 'LastUpdateCheck' (Get-Date).ToString('o')
     $ps      = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -3547,6 +3595,14 @@ function Start-UpdateCheck {
     }
 }
 
+<#
+    .SYNOPSIS
+        Checks for an update from the tray menu and installs it if the user agrees.
+    .DESCRIPTION
+        Errors and "you have the latest version" are shown in message boxes, and a declined
+        download is deleted. After an install it sets $script:RestartAfterExit and exits, so
+        the window opens again on the new version once this copy has let go of its mutex.
+#>
 function Invoke-UpdateSwitcher {
     $statusLine.Text = 'Checking for updates...'
     [System.Windows.Forms.Application]::DoEvents()
