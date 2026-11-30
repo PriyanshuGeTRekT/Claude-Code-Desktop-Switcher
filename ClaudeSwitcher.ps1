@@ -1312,6 +1312,19 @@ namespace ClaudeSwitcherNative {
 }
 '@
 
+<#
+    .SYNOPSIS
+        Starts a Store app through Windows' IApplicationActivationManager.
+    .DESCRIPTION
+        Compiles the small COM wrapper on first use. Windows' own error dialog is
+        suppressed, so a failure throws instead.
+    .PARAMETER AppUserModelId
+        The app's AppUserModelID.
+    .PARAMETER Arguments
+        The command line passed to the app.
+    .OUTPUTS
+        [int] the process id of the started app.
+#>
 function Invoke-PackagedActivation {
     param([Parameter(Mandatory)][string]$AppUserModelId, [string]$Arguments)
     if (-not ('ClaudeSwitcherNative.PackagedApp' -as [type])) { Add-Type -TypeDefinition $script:PackagedActivationSource }
@@ -1357,6 +1370,18 @@ function Start-ClaudeProcess {
 }
 
 # Minimizes a new process's main window as soon as it has one, without activating it.
+
+<#
+    .SYNOPSIS
+        Minimizes a new process's main window, without activating it, as soon as it appears.
+    .DESCRIPTION
+        Polls every 100 ms until the window exists, the process exits or the time runs out.
+        Errors are ignored.
+    .PARAMETER Process
+        The [System.Diagnostics.Process] to watch.
+    .PARAMETER TimeoutSeconds
+        How long to wait for the window. Default 20.
+#>
 function Set-ProcessWindowMinimized {
     param([Parameter(Mandatory)]$Process, [int]$TimeoutSeconds = 20)
     try {
@@ -1374,6 +1399,27 @@ function Set-ProcessWindowMinimized {
 }
 
 # Returns 'focused' when the profile was already open, 'started' otherwise.
+
+<#
+    .SYNOPSIS
+        Opens a profile's Claude, or brings its window forward when it is already open.
+    .DESCRIPTION
+        A running profile with a main window is focused. Otherwise Default starts through
+        shell:AppsFolder on the Store build (keeping package identity) or as Claude.exe with
+        its flags on the installer build. Any other profile gets its folder created if
+        needed, sign-in routing prepared when it is on, a Start menu shortcut if it has none
+        (the taskbar takes its icon from there), and Claude.exe started with
+        --user-data-dir; that process is kept in $script:LaunchedProcess, and
+        $script:ShortcutJustCreated says whether a shortcut was made. A profile hidden to
+        the tray is launched again, which Electron hands to the running copy. The install is
+        resolved again when Claude.exe has gone after an update.
+    .PARAMETER Id
+        The profile id.
+    .PARAMETER Minimized
+        Ask for a minimized window. Best effort: Electron may ignore it.
+    .OUTPUTS
+        'focused' when the profile was already running, 'started' otherwise.
+#>
 function Start-ClaudeProfile {
     param([Parameter(Mandatory)][string]$Id, [switch]$Minimized)
 
@@ -3328,6 +3374,22 @@ function Resolve-ProfileOrThrow {
 # -Launch and -Restart: start the account, give its window the taskbar identity (which
 # has to be set before the window is shown), and take the claude:// handler back if
 # routing is on. Returns what Start-ClaudeProfile did.
+
+<#
+    .SYNOPSIS
+        Starts a profile for -Launch, -Restart and the watchdog, and gives its window the
+        taskbar identity.
+    .DESCRIPTION
+        After Start-ClaudeProfile, a newly started profile other than Default is watched
+        until its window is tagged (up to about 25 seconds). When sign-in routing is on, the
+        process then stays 20 seconds more to take the claude:// handler back.
+    .PARAMETER Target
+        The profile object.
+    .PARAMETER Minimized
+        Passed on to Start-ClaudeProfile.
+    .OUTPUTS
+        'focused' or 'started', from Start-ClaudeProfile.
+#>
 function Start-ProfileFromConsole {
     param([Parameter(Mandatory)]$Target, [switch]$Minimized)
     $how = Start-ClaudeProfile -Id $Target.Id -Minimized:$Minimized
