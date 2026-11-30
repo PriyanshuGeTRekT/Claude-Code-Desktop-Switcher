@@ -28,7 +28,8 @@
 
 .PARAMETER Install
     Copy the switcher to a fixed location under %LOCALAPPDATA%\ClaudeProfiles and put a
-    "Claude Profile Switcher" shortcut on the desktop and in the Start menu.
+    "Claude Profile Switcher" shortcut on the desktop and in the Start menu, and a
+    "Claude - Add account" shortcut in the Start menu. Then opens the switcher.
 
 .PARAMETER ClaudePath
     Full path to Claude.exe, for installs this script cannot find on its own.
@@ -46,7 +47,8 @@
     browser sign-in comes back to the account that asked for it instead of Default.
 
 .PARAMETER Status
-    Print the state of sign-in routing and of each open account, then exit.
+    Print the state of sign-in routing, where other claude:// links open, which accounts
+    are kept running, and each open account, then exit.
 
 .PARAMETER Revert
     Turn sign-in routing off and put the original claude:// handler back.
@@ -77,7 +79,8 @@
     Print the switcher's version, then exit.
 
 .PARAMETER Update
-    Install the latest release over this switcher, if it is newer, then exit.
+    Install the latest release over the installed copy (this script itself when there is
+    none), if it is newer, then exit.
 
 .PARAMETER CheckUpdate
     Used by the window once a day: look for a newer release and note it for the window
