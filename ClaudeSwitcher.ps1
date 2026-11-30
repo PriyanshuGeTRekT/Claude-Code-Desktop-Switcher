@@ -4089,7 +4089,9 @@ if ($Doctor) {
 if ($Shortcut) {
     $target = Resolve-ClaudeProfile -Name $Shortcut -SkipStatus
     if (-not $target) { throw "There is no Claude profile called '$Shortcut'." }
-    $dirs = $(if ([string]::IsNullOrWhiteSpace($To)) { Get-ShortcutDirs } else { @($To) })
+    # A relative -To is made full here: the shortcut is saved through COM, which resolves it
+    # against the process's folder rather than the PowerShell location it was typed in.
+    $dirs = $(if ([string]::IsNullOrWhiteSpace($To)) { Get-ShortcutDirs } else { @($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($To)) })
     foreach ($dir in $dirs) { New-ProfileShortcut -Target $target -Directory $dir }
     return
 }
