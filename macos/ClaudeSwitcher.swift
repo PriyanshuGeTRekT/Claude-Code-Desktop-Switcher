@@ -2001,6 +2001,8 @@ func runCommandLine(_ args: [String]) throws -> Bool {
     if args.contains("--version") { print(switcherVersion); return true }
     if let path = value(after: "--claude-path", in: args) {
         guard FileManager.default.fileExists(atPath: path) else { throw SwitcherError("--claude-path points at '\(path)', which does not exist.") }
+        // Remembered for every later launch, so only an app bundle will do.
+        guard Bundle(url: URL(fileURLWithPath: path))?.bundleIdentifier != nil else { throw SwitcherError("--claude-path wants the app itself, such as /Applications/Claude.app; '\(path)' is not an app.") }
         try Settings.set("ClaudePath", URL(fileURLWithPath: path).standardizedFileURL.path)
         if args.count == 2 { print("Using \(path)."); return true }
     }
