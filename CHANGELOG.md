@@ -6,6 +6,18 @@ Each version links to its GitHub release, which has the downloads and checksums.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] - 2026-11-07
+
+### Added
+- **Linux**: a GTK switcher with per-account app menu entries and taskbar icons, sign-in routing, chat transfer, self-update, `--doctor` and `--uninstall`.
+- **macOS** reaches parity with Windows: Edit, sign-in routing, chat transfer, keep running, Open at Login, verified self-update, `--doctor` and `--uninstall`.
+
+### Changed
+- `settings.json` is readable by its owner only on macOS and Linux, since per-account variables can hold tokens.
+- README, SECURITY and CONTRIBUTING cover all three platforms.
+
+[2.4.0]: https://github.com/PriyanshuGeTRekT/Claude-Code-Desktop-Switcher/releases/tag/v2.4.0
+
 ## [2.3.0] - 2026-11-07
 
 ### Added
