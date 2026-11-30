@@ -47,11 +47,12 @@ Assert ((Get-ProfileColorIndex -Id 'Personal') -ne $auto) 'Second profile should
 Assert ((Get-ProfileColorSuffix -Id 'Work') -eq '') 'Automatic colour should add no suffix'
 $work = [pscustomobject]@{ Id = 'Work'; Name = 'Work'; IsDefault = $false }
 $before = Get-ProfileAumid -Target $work
+$personal = Get-ProfileColorIndex -Id 'Personal'
 Set-ProfileChosenColor -Id 'Work' -Index 5
 Assert ((Get-ProfileColorIndex -Id 'Work') -eq 5) 'Picked colour not used'
 Assert ((Get-ProfileColorSuffix -Id 'Work') -eq '-c5') "Suffix: $(Get-ProfileColorSuffix -Id 'Work')"
 Assert ((Get-ProfileAumid -Target $work) -eq "$before.c5") 'Picked colour should change the taskbar identity'
-Assert ((Get-ProfileColorIndex -Id 'Personal') -ne 5 -or $true) 'placeholder'
+Assert ((Get-ProfileColorIndex -Id 'Personal') -eq $personal) 'Picking a colour for one profile changed another profile''s colour'
 Set-ProfileChosenColor -Id 'Work' -Index 13
 Assert ((Get-ProfileColorIndex -Id 'Work') -eq (13 % $script:Palette.Count)) 'Index should wrap into the palette'
 Set-ProfileMapEntry -Setting 'ChosenColors' -Id 'Work' -Value $null
