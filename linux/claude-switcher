@@ -1164,11 +1164,14 @@ class Updater:
 
     @staticmethod
     def feed():
+        """A local folder standing in for the release (CLAUDE_SWITCHER_RELEASE_DIR, for the tests),
+        or None."""
         d = os.environ.get("CLAUDE_SWITCHER_RELEASE_DIR", "")
         return Path(d) if d else None
 
     @staticmethod
     def compare(a, b):
+        """Compares two version strings by their leading dotted numbers: -1, 0 or 1."""
         def parts(v):
             head = re.match(r"[0-9.]*", v).group(0)
             return [int(x) if x.isdigit() else 0 for x in head.split(".") if x != ""]
@@ -1187,6 +1190,8 @@ class Updater:
 
     @staticmethod
     def latest_version():
+        """The newest release's version, from the tag GitHub's releases/latest redirects to, or from
+        the local feed's latest-version file."""
         f = Updater.feed()
         if f:
             return (f / "latest-version").read_text(encoding="utf-8").strip()
@@ -1199,6 +1204,7 @@ class Updater:
 
     @staticmethod
     def download(name):
+        """One file of the latest release as bytes, or of the local feed."""
         f = Updater.feed()
         if f:
             return (f / name).read_bytes()
@@ -1207,6 +1213,7 @@ class Updater:
 
     @staticmethod
     def published_hash(sums, name):
+        """The SHA-256 listed for name in the text of a SHA256SUMS.txt, lower-cased, or None."""
         for line in sums.splitlines():
             m = re.match(r"^\s*([0-9a-fA-F]{64})\s+\*?(.+?)\s*$", line)
             if m and m.group(2) == name:
@@ -1215,6 +1222,8 @@ class Updater:
 
     @staticmethod
     def check():
+        """Notes the time of this check in settings.json, then returns the newer version available,
+        or None."""
         try:
             Settings.set("LastUpdateCheck", now_iso())
         except OSError:
@@ -1224,6 +1233,8 @@ class Updater:
 
     @staticmethod
     def is_due():
+        """True when the daily update check has not run in the last 24 hours, unless update checks
+        are turned off."""
         if Settings.get("UpdateCheck") is False:
             return False
         last = Settings.get("LastUpdateCheck")
@@ -1235,6 +1246,9 @@ class Updater:
 
     @staticmethod
     def install():
+        """Replaces this script with the latest release once it matches the published checksum, is
+        newer and compiles. Returns the new version, or None when this one is current; raises
+        SwitcherError when the script cannot be written here (a .deb install) or a check fails."""
         target = switcher_command()
         if not os.access(target, os.W_OK) or not os.access(os.path.dirname(target), os.W_OK):
             raise SwitcherError("%s belongs to the system (a .deb install). Install the new "
