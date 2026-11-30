@@ -46,14 +46,14 @@ jobs:
           "$RUNNER_TEMP/home/.local/bin/claude-switcher" --version
 
       - name: Upload the downloads
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ClaudeProfileSwitcher-linux
           path: ${{ runner.temp }}/dist
 
       - name: Upload the screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-screenshots
           path: ${{ runner.temp }}/shots
