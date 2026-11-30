@@ -3226,6 +3226,20 @@ function Select-ProfileRow {
     foreach ($i in $listView.Items) { if ($i.Tag.Id -eq $Id) { $i.Selected = $true; $i.Focused = $true; $i.EnsureVisible() } }
 }
 
+<#
+    .SYNOPSIS
+        Shows a small modal dialog with one text box.
+    .PARAMETER Message
+        The text above the box.
+    .PARAMETER Title
+        The dialog title.
+    .PARAMETER OkText
+        The OK button's caption. Default 'OK'.
+    .PARAMETER Initial
+        Text the box starts with, selected.
+    .OUTPUTS
+        [pscustomobject] with Text (trimmed), or $null on Cancel.
+#>
 function Show-Prompt {
     param([string]$Message, [string]$Title, [string]$OkText = 'OK', [string]$Initial = '')
     $dlg                 = New-Object System.Windows.Forms.Form
@@ -3278,6 +3292,20 @@ function Show-Prompt {
     return $null
 }
 
+<#
+    .SYNOPSIS
+        Shows a message box, owned by the window only while the window is visible.
+    .PARAMETER Text
+        The message.
+    .PARAMETER Caption
+        The title.
+    .PARAMETER Buttons
+        MessageBoxButtons name. Default 'OK'.
+    .PARAMETER Icon
+        MessageBoxIcon name. Default 'Information'.
+    .OUTPUTS
+        The [System.Windows.Forms.DialogResult] chosen.
+#>
 function Show-Message {
     param([string]$Text, [string]$Caption, [string]$Buttons = 'OK', [string]$Icon = 'Information')
     # Owned by the window only while it is on screen. From the tray, an owner that is
@@ -3457,6 +3485,20 @@ function Switch-SignInRouting {
 
 # Name, badge colour, environment variables and launch flags for one account. Returns
 # what was entered, or $null on Cancel.
+
+<#
+    .SYNOPSIS
+        Shows the Edit dialog for one profile: name, badge colour, environment variables,
+        launch flags and keep running.
+    .DESCRIPTION
+        The colour is fixed for Default, and variables and flags are disabled for Default on
+        the Store build, which starts through the shell. Nothing is saved here.
+    .PARAMETER Target
+        The profile object.
+    .OUTPUTS
+        [pscustomobject] with Name, ColorIndex (-1 for Default), EnvText, Flags and
+        KeepRunning, or $null on Cancel.
+#>
 function Show-EditDialog {
     param([Parameter(Mandatory)]$Target)
     $storeDefault = ($Target.IsDefault -and $script:ClaudeApp.Kind -eq 'Msix')
@@ -3656,6 +3698,17 @@ function Invoke-DeleteProfile {
     }
 }
 
+<#
+    .SYNOPSIS
+        Lets the user copy Claude Code chats from one profile to another.
+    .DESCRIPTION
+        Stops with a message when the source has no chats, there is no other profile, or the
+        target has no chat folder yet (it has to open the Code tab once). Asks before
+        copying into a target that is open. Chats already there are skipped. Offers to open
+        the target afterwards when it is not running.
+    .PARAMETER Source
+        The profile to copy chats from.
+#>
 function Show-TransferDialog {
     param([Parameter(Mandatory)]$Source)
 
