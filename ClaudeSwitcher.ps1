@@ -2145,6 +2145,24 @@ function Get-ProfileIconHandle {
 
 # Tags every window of one profile's process that lacks the profile's identity or icon.
 # Returns whether a visible window carries the identity now.
+
+<#
+    .SYNOPSIS
+        Gives a profile's Claude windows the profile's taskbar identity and icon.
+    .DESCRIPTION
+        Does nothing for Default. Every top-level Electron window of the process, hidden
+        ones included, that lacks the identity gets it (with relaunch command, name and icon
+        resource) and the icon, and a visible one has its taskbar button rebuilt. A window
+        that has the identity but another icon handle only gets the icon. Errors on a single
+        window are ignored.
+    .PARAMETER Target
+        A profile object.
+    .PARAMETER ProcessId
+        The profile's main Claude process.
+    .OUTPUTS
+        [bool] $true when a visible window carries the identity now; always $true for
+        Default.
+#>
 function Update-ProfileWindowIdentity {
     param([Parameter(Mandatory)]$Target, [Parameter(Mandatory)][int]$ProcessId)
     if ($Target.IsDefault) { return $true }
@@ -2170,6 +2188,13 @@ function Update-ProfileWindowIdentity {
     return $shown
 }
 
+<#
+    .SYNOPSIS
+        Tags the windows of every running profile other than Default.
+    .DESCRIPTION
+        Calls Update-ProfileWindowIdentity for each and ignores failures. Uses
+        Get-ProfileList, so it asks WMI.
+#>
 function Update-RunningProfileIdentity {
     foreach ($p in @(Get-ProfileList | Where-Object { $_.Pid -and -not $_.IsDefault })) {
         try { Update-ProfileWindowIdentity -Target $p -ProcessId $p.Pid | Out-Null } catch { }
@@ -2178,6 +2203,24 @@ function Update-RunningProfileIdentity {
 
 # Watches one launch for the window Claude is about to show. Polled every 150 ms by the
 # caller, so the window is usually tagged before its taskbar button exists.
+
+<#
+    .SYNOPSIS
+        Creates the state for watching one launch until its window can be tagged.
+    .DESCRIPTION
+        Also records whether this launch made the Start menu shortcut
+        ($script:ShortcutJustCreated); Step-IdentityWatch then rebuilds the button once more
+        a few seconds later.
+    .PARAMETER Target
+        The profile launched.
+    .PARAMETER Process
+        The started process, if known. Without it the process is looked up by profile
+        folder.
+    .PARAMETER Seconds
+        How long the watch lasts. Default 25.
+    .OUTPUTS
+        [pscustomobject] to pass to Step-IdentityWatch.
+#>
 function New-IdentityWatch {
     param([Parameter(Mandatory)]$Target, $Process, [int]$Seconds = 25)
     return [pscustomobject]@{
@@ -2194,6 +2237,22 @@ function New-IdentityWatch {
 
 # One poll. Returns $true when the watch is over: the window is tagged and showing, or
 # time ran out.
+
+<#
+    .SYNOPSIS
+        Runs one poll of an identity watch.
+    .DESCRIPTION
+        When the started process has exited (the launch was handed to a copy already
+        running), the profile's process is looked up through WMI, at most once a second. Its
+        windows are then tagged. When the watch made the Start menu shortcut, the taskbar
+        button is rebuilt once more about 5 seconds after the window shows, so it picks up
+        the shortcut's icon.
+    .PARAMETER Watch
+        The object from New-IdentityWatch; updated in place.
+    .OUTPUTS
+        [bool] $true when the watch is over: the window is tagged and showing, or time ran
+        out.
+#>
 function Step-IdentityWatch {
     param([Parameter(Mandatory)]$Watch)
     if ((Get-Date) -gt $Watch.Until) { return $true }
@@ -3050,6 +3109,16 @@ function Get-OtherLinkTarget {
 # After a link started an account's Claude: gives the new window the account's taskbar
 # identity, as -Launch does. Over almost at once when the window is already tagged, or
 # when the launch was handed to a copy that was already open.
+
+<#
+    .SYNOPSIS
+        Waits until a window started from a link carries its profile's taskbar identity.
+    .DESCRIPTION
+        Polls Step-IdentityWatch every 150 ms for $script:LaunchedProcess. Returns at once
+        for Default or when nothing was launched; errors are ignored.
+    .PARAMETER Target
+        The profile the link was opened in.
+#>
 function Wait-LaunchedIdentity {
     param([Parameter(Mandatory)]$Target)
     if ($Target.IsDefault -or -not $script:LaunchedProcess) { return }
@@ -3959,6 +4028,14 @@ function Invoke-LaunchProfile {
 
 $script:IdentityWatches = New-Object System.Collections.Generic.List[object]
 
+<#
+    .SYNOPSIS
+        Queues an identity watch for a profile the window just launched.
+    .DESCRIPTION
+        Starts the 150 ms watch timer. Does nothing for Default.
+    .PARAMETER Target
+        The profile launched.
+#>
 function Add-IdentityWatch {
     param([Parameter(Mandatory)]$Target)
     if ($Target.IsDefault) { return }
