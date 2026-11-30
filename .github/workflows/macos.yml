@@ -12,6 +12,9 @@ jobs:
   build-and-test:
     name: Build, test and screenshot
     runs-on: macos-latest
+    # A run takes about three minutes. The tests drive real GUI processes, so one that
+    # hangs is stopped here instead of holding a macOS runner for the default six hours.
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v5
