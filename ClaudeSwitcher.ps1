@@ -1166,6 +1166,17 @@ function Get-ProfileColorSuffix {
     return ''
 }
 
+<#
+    .SYNOPSIS
+        Picks the letter shown on a profile's badge.
+    .DESCRIPTION
+        The first letter or digit in the label, upper-cased; the first character when there
+        is none.
+    .PARAMETER Label
+        The profile's display name.
+    .OUTPUTS
+        [string] one character.
+#>
 function Get-BadgeLetter {
     param([string]$Label)
     $c = @($Label.ToCharArray() | Where-Object { [char]::IsLetterOrDigit($_) }) | Select-Object -First 1
@@ -1173,6 +1184,15 @@ function Get-BadgeLetter {
     return ([string]$c).ToUpperInvariant()
 }
 
+<#
+    .SYNOPSIS
+        Returns Claude's own icon as a bitmap, cached for the process.
+    .DESCRIPTION
+        Extracts the 256 px icon from Claude.exe, falling back to the file's associated icon
+        when that fails.
+    .OUTPUTS
+        [System.Drawing.Bitmap] shared by all callers; not to be disposed.
+#>
 function Get-ClaudeBaseBitmap {
     if ($script:BaseBitmap) { return $script:BaseBitmap }
     Initialize-Native
@@ -1188,6 +1208,21 @@ function Get-ClaudeBaseBitmap {
     return $script:BaseBitmap
 }
 
+<#
+    .SYNOPSIS
+        Draws Claude's icon at one size, with a coloured letter badge in the corner.
+    .DESCRIPTION
+        Without a letter only the plain icon is drawn. Below 24 px the badge circle is drawn
+        without its letter.
+    .PARAMETER Size
+        Width and height in pixels.
+    .PARAMETER Letter
+        The badge letter; empty for no badge.
+    .PARAMETER Color
+        The [System.Drawing.Color] of the badge circle.
+    .OUTPUTS
+        [System.Drawing.Bitmap] for the caller to dispose.
+#>
 function New-BadgedBitmap {
     param([Parameter(Mandatory)][int]$Size, [string]$Letter, $Color)
     $bmp = New-Object System.Drawing.Bitmap($Size, $Size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -1218,6 +1253,14 @@ function New-BadgedBitmap {
     return $bmp
 }
 
+<#
+    .SYNOPSIS
+        Writes bitmaps to a .ico file as PNG-compressed frames.
+    .PARAMETER Frames
+        One bitmap per size.
+    .PARAMETER Path
+        The .ico file to write; an existing one is overwritten.
+#>
 function Save-IconFile {
     param([Parameter(Mandatory)][System.Drawing.Bitmap[]]$Frames, [Parameter(Mandatory)][string]$Path)
     # PNG-compressed frames, which every Windows version this supports can read.
@@ -1246,6 +1289,24 @@ function Save-IconFile {
     }
 }
 
+<#
+    .SYNOPSIS
+        Returns the .ico file for a profile, making it when needed.
+    .DESCRIPTION
+        Icons live in .switcher\icons as <id>-<letter>[-c<n>].ico (<id>.ico for Default,
+        which has no badge), so a rename or colour change gives a new path that Explorer has
+        not cached. When a file is made, the profile's older icons are deleted first. Frames
+        are 16, 24, 32, 48 and 256 px.
+    .PARAMETER Target
+        A profile object (Id, Name, IsDefault).
+    .PARAMETER Refresh
+        Make the file again even when it exists.
+    .PARAMETER Color
+        A badge colour to use instead of the profile's own (the Add account shortcut uses
+        green).
+    .OUTPUTS
+        [string] the path to the .ico file.
+#>
 function Get-ProfileIconPath {
     param([Parameter(Mandatory)]$Target, [switch]$Refresh, $Color)
     Initialize-Native
