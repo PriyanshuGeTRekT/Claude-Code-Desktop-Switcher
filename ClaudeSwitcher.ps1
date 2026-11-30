@@ -774,7 +774,9 @@ try {
     $script:ClaudeExe          = ''
     $script:DefaultProfilePath = Resolve-ClaudeDataPath -Path $script:ClaudeApp.DefaultProfilePath
 }
-if ($ClaudePath) { Set-Setting 'ClaudePath' $script:ClaudeApp.Exe }
+# Not after a -Doctor run that could not use the path: that would replace a working saved
+# path with an empty one.
+if ($ClaudePath -and -not $script:ResolveError) { Set-Setting 'ClaudePath' $script:ClaudeApp.Exe }
 
 # ------------------------------------------------------------------- native --
 
