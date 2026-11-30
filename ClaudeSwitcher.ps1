@@ -1472,6 +1472,17 @@ function Start-ClaudeProfile {
 
 # The main process and every Claude.exe that descends from it (renderers, GPU, the
 # crash handler), found through parent ids.
+
+<#
+    .SYNOPSIS
+        Lists a Claude main process and every Claude.exe descended from it.
+    .DESCRIPTION
+        Walks parent process ids in a single WMI snapshot of the Claude.exe processes.
+    .PARAMETER MainProcessId
+        The main process.
+    .OUTPUTS
+        [int[]] process ids, the main one first.
+#>
 function Get-ClaudeProcessFamily {
     param([Parameter(Mandatory)][int]$MainProcessId)
     $all = @(Get-CimInstance Win32_Process -Filter "Name='Claude.exe'" -ErrorAction SilentlyContinue |
@@ -1498,6 +1509,23 @@ function Get-ClaudeProcessFamily {
 # its own, then ends it and whatever of its family is still there, and waits for them to
 # go. Returns the ids still running after that, which is empty unless Windows refused
 # (an elevated Claude, for one). Pure process work, so the tests can run it on a stand-in.
+
+<#
+    .SYNOPSIS
+        Ends a group of processes, giving the main one a chance to close first.
+    .DESCRIPTION
+        Asks the main process to close its main window and waits up to GraceSeconds for it
+        to exit, then force-stops every id in ProcessIds and waits up to 5 seconds for them
+        to go.
+    .PARAMETER ProcessIds
+        All the ids to end, the main one included.
+    .PARAMETER MainProcessId
+        The process whose window is closed politely first.
+    .PARAMETER GraceSeconds
+        How long to wait after the polite close. Default 3.
+    .OUTPUTS
+        [int[]] the ids still running afterwards; empty when all ended.
+#>
 function Stop-ProcessGroup {
     param([Parameter(Mandatory)][int[]]$ProcessIds, [Parameter(Mandatory)][int]$MainProcessId, [int]$GraceSeconds = 3)
     $main = Get-Process -Id $MainProcessId -ErrorAction SilentlyContinue
@@ -1520,6 +1548,20 @@ function Stop-ProcessGroup {
 # Ends one account's Claude. Returns 'closed', or 'not running'. Asked to close its
 # window, Claude only hides it to the tray, so after a polite close and a moment to flush
 # the process is ended, and its children follow it.
+
+<#
+    .SYNOPSIS
+        Closes one profile's Claude and ends its process family.
+    .DESCRIPTION
+        Throws when Windows will not end the main process (Claude running as administrator,
+        for one), because the profile's single-instance lock would stay held.
+    .PARAMETER Id
+        The profile id.
+    .PARAMETER GraceSeconds
+        Passed on to Stop-ProcessGroup. Default 3.
+    .OUTPUTS
+        'closed', or 'not running' when the profile was not open.
+#>
 function Stop-ClaudeProfile {
     param([Parameter(Mandatory)][string]$Id, [int]$GraceSeconds = 3)
     $path = Get-ProfilePath -Id $Id
