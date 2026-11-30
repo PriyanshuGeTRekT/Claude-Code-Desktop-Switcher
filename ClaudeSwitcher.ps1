@@ -1211,6 +1211,7 @@ function New-BadgedBitmap {
             $rect = New-Object System.Drawing.RectangleF([single]($Size - $d), [single]($Size - $d), [single]($d - $ring), [single]($d - $ring))
             $g.DrawString($Letter, $font, [System.Drawing.Brushes]::White, $rect, $fmt)
             $font.Dispose()
+            $fmt.Dispose()
         }
         $brush.Dispose()
     }
