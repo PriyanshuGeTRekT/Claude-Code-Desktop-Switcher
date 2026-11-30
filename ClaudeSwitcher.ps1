@@ -460,6 +460,15 @@ function Compare-SwitcherVersion {
 }
 
 # The file an update replaces: the installed copy when there is one, else this script.
+
+<#
+    .SYNOPSIS
+        Returns the file an update would replace.
+    .DESCRIPTION
+        The installed copy in .switcher when it exists, otherwise the running script.
+    .OUTPUTS
+        [string] the path.
+#>
 function Get-UpdateTarget {
     if (Test-Path -LiteralPath $script:InstalledScript) { return $script:InstalledScript }
     return $script:ScriptPath
@@ -468,6 +477,16 @@ function Get-UpdateTarget {
 # The version of the file an update would replace, which is not always the running one:
 # a copy run from a download or the repo updates the installed copy. A file from before
 # the version line (2.3.0) counts as 0, so anything versioned is newer than it.
+
+<#
+    .SYNOPSIS
+        Returns the version of the file an update would replace.
+    .DESCRIPTION
+        The running script's own version when it is the target; otherwise the version line
+        read from the installed copy.
+    .OUTPUTS
+        [string] the version, or '0' when the file is missing or has no version line.
+#>
 function Get-UpdateTargetVersion {
     $target = Get-UpdateTarget
     if ($target -eq $script:ScriptPath) { return $script:SwitcherVersion }
@@ -477,6 +496,17 @@ function Get-UpdateTargetVersion {
     return '0'
 }
 
+<#
+    .SYNOPSIS
+        Downloads one URL to a file.
+    .DESCRIPTION
+        Turns TLS 1.2 on, hides the progress bar for the call and gives up after 30 seconds.
+        Errors are not caught.
+    .PARAMETER Url
+        The address to fetch.
+    .PARAMETER Path
+        Where to save it; an existing file is overwritten.
+#>
 function Get-WebFile {
     param([Parameter(Mandatory)][string]$Url, [Parameter(Mandatory)][string]$Path)
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -488,6 +518,20 @@ function Get-WebFile {
 # A downloaded script is accepted only when it matches the published checksum and parses.
 # Returns its version, or $null for a release older than the version line itself (before
 # 2.3.0), which can never be newer.
+
+<#
+    .SYNOPSIS
+        Checks a downloaded script against its published checksum and parses it.
+    .DESCRIPTION
+        Throws when its SHA-256 differs from ExpectedHash (compared case-insensitively) or
+        when it has parse errors.
+    .PARAMETER Path
+        The downloaded script.
+    .PARAMETER ExpectedHash
+        The SHA-256 from SHA256SUMS.txt.
+    .OUTPUTS
+        [string] the version in the script, or $null when it has no version line.
+#>
 function Test-DownloadedScript {
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$ExpectedHash)
     $actual = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower()
@@ -498,6 +542,16 @@ function Test-DownloadedScript {
     return (Get-ScriptVersion -Text (Get-Content -LiteralPath $Path -Raw))
 }
 
+<#
+    .SYNOPSIS
+        Returns a unique path in the temp folder.
+    .DESCRIPTION
+        Only builds the name (claude-switcher-<guid><Suffix>); no file is created.
+    .PARAMETER Suffix
+        Appended to the name, such as '.txt'.
+    .OUTPUTS
+        [string] the path.
+#>
 function New-TempFileName {
     param([string]$Suffix)
     return (Join-Path ([IO.Path]::GetTempPath()) ('claude-switcher-' + [guid]::NewGuid().ToString('N') + $Suffix))
