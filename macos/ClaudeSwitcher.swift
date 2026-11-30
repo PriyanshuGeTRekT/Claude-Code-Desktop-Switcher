@@ -424,10 +424,14 @@ enum Agents {
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents", isDirectory: true)
     }
 
+    /// The agent's plist file in the launch agents folder.
     static func plistURL(_ label: String) -> URL { dir.appendingPathComponent(label + ".plist") }
+    /// True when the agent's plist file exists.
     static func isInstalled(_ label: String) -> Bool { FileManager.default.fileExists(atPath: plistURL(label).path) }
     static var executable: String { Bundle.main.executablePath ?? CommandLine.arguments[0] }
 
+    /// Runs /bin/launchctl with these arguments, its output discarded. Returns the exit status, or
+    /// -1 when it could not be started.
     @discardableResult
     static func launchctl(_ args: [String]) -> Int32 {
         let p = Process()
@@ -440,6 +444,7 @@ enum Agents {
         return p.terminationStatus
     }
 
+    /// True when launchd has the agent loaded in this user's GUI session.
     static func isLoaded(_ label: String) -> Bool { launchctl(["print", "gui/\(getuid())/\(label)"]) == 0 }
 
     /// A per-user launch agent: no admin rights, and launchd starts it again at login.
@@ -463,6 +468,7 @@ enum Agents {
         if status != 0 { throw SwitcherError("launchctl could not load \(label) (status \(status)). Its file is \(plistURL(label).path).") }
     }
 
+    /// Unloads the agent and deletes its plist file.
     static func remove(_ label: String) {
         launchctl(["bootout", "gui/\(getuid())/\(label)"])
         try? FileManager.default.removeItem(at: plistURL(label))
