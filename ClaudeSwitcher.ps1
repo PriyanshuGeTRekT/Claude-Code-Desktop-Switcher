@@ -2481,6 +2481,18 @@ function Remove-ClaudeProfile {
     try { Sync-Watchdog } catch { }
 }
 
+<#
+    .SYNOPSIS
+        Installs the switcher for the current user and refreshes its shortcuts.
+    .DESCRIPTION
+        Copies this script to .switcher\ClaudeSwitcher.ps1 (unless it is running from there)
+        and unblocks it, creates the switcher shortcut on the desktop and in the Start menu
+        and the Add account shortcut in the Start menu, remakes the Startup shortcut if
+        there is one, and remakes any profile shortcuts already on the desktop or in the
+        Start menu so they point at the installed copy.
+    .OUTPUTS
+        The paths of the shortcuts made, apart from the Startup one.
+#>
 function Install-Switcher {
     New-Item -ItemType Directory -Force -Path $script:SwitcherHome | Out-Null
     if ($script:ScriptPath -ne $script:InstalledScript) {
@@ -2675,6 +2687,22 @@ function Sync-Watchdog {
 
 # Undoes everything the switcher put outside its profiles. Returns one line per thing
 # done. Accounts and settings.json stay unless RemoveProfiles asks for them to go.
+
+<#
+    .SYNOPSIS
+        Removes what the switcher put outside its profile folders.
+    .DESCRIPTION
+        Turns sign-in routing off and restores the claude:// handler, removes the watchdog
+        task, the switcher, Add account and profile shortcuts, and the .switcher folder
+        (installed copy, icons, logs). Profiles and settings.json are kept unless
+        RemoveProfiles is given. Failures to restore routing, remove the task or delete a
+        profile are reported in the result rather than thrown.
+    .PARAMETER RemoveProfiles
+        Also delete every profile but Default (open ones are kept and reported),
+        settings.json, the error log, and the ClaudeProfiles folder when it is then empty.
+    .OUTPUTS
+        A list of strings, one per thing done.
+#>
 function Uninstall-Switcher {
     param([switch]$RemoveProfiles)
     $done = New-Object System.Collections.Generic.List[string]
@@ -4210,6 +4238,13 @@ function Invoke-CopyDiagnostics {
     }
 }
 
+<#
+    .SYNOPSIS
+        Runs Uninstall-Switcher from the tray menu after asking, then exits.
+    .DESCRIPTION
+        Profiles and settings.json are kept. The result is shown in a message box; after an
+        error the switcher stays open.
+#>
 function Invoke-UninstallSwitcher {
     $answer = Show-Message "Remove the switcher's shortcuts, its watchdog task, sign-in routing and its installed copy?`n`nYour accounts stay signed in, in their folders, and settings.json is kept. Delete those by hand, or run -Uninstall -RemoveProfiles." 'Uninstall' 'YesNo' 'Warning'
     if ($answer -ne 'Yes') { return }
