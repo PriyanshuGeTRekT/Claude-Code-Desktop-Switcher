@@ -9,9 +9,9 @@ body:
         so please fill in as much as you can.
 
         **Before you paste anything:** profile paths and the error log both contain your
-        Windows username, for example `C:\Users\yourname\AppData\...`. Issues here are
-        public and permanent. Please replace your username with `USERNAME` in anything you
-        paste. Nothing about this tool needs your real one.
+        user name, for example `C:\Users\yourname\AppData\...` or `/home/yourname/...`.
+        Issues here are public and permanent. Please replace your username with `USERNAME`
+        in anything you paste. Nothing about this tool needs your real one.
 
   - type: textarea
     id: what-happened
@@ -30,21 +30,24 @@ body:
     attributes:
       label: Which Claude desktop build
       description: |
-        If you are unsure, run this and pick based on whether it returns anything:
+        On Windows, if you are unsure, run this and pick based on whether it returns anything:
         `Get-AppxPackage -Name Claude`
       options:
         - Store / Microsoft Store (MSIX)
         - Installed from an installer
+        - macOS (Claude.app)
+        - Linux, Anthropic's claude-desktop package
+        - Linux, claude-desktop-unofficial
         - Not sure
     validations:
       required: true
 
   - type: input
-    id: windows
+    id: os
     attributes:
-      label: Windows version
-      description: "Run: `winver`, or `[System.Environment]::OSVersion.Version`"
-      placeholder: Windows 11 24H2
+      label: Operating system and version
+      description: "Windows: run `winver`. macOS: Apple menu > About This Mac. Linux: the distribution and release."
+      placeholder: Windows 11 24H2, macOS 15.1 or Ubuntu 24.04
     validations:
       required: true
 
