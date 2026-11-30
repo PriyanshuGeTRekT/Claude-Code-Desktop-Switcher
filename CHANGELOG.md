@@ -6,6 +6,13 @@ Each version links to its GitHub release, which has the downloads and checksums.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.2] - 2026-11-28
+
+### Fixed
+- Windows: newer Claude builds move the original account's data to `%LOCALAPPDATA%\Claude-Data\<name>` (#31). The switcher follows the marker Claude leaves behind, which fixes chat transfer to and from the original account, its *Last used* time and sign-in routing's signed-in check. Thanks to dkgs2000.
+
+[2.4.2]: https://github.com/PriyanshuGeTRekT/Claude-Code-Desktop-Switcher/releases/tag/v2.4.2
+
 ## [2.4.1] - 2026-11-23
 
 ### Fixed
