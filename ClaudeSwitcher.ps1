@@ -4457,6 +4457,15 @@ function Show-Message {
     return [System.Windows.Forms.MessageBox]::Show($Text, $Caption, $Buttons, $Icon)
 }
 
+<#
+    .SYNOPSIS
+        Launches or switches to a profile from the window or tray.
+    .DESCRIPTION
+        A newly started profile gets an identity watch. Progress goes to the status line,
+        errors to a message box.
+    .PARAMETER Target
+        The profile object.
+#>
 function Invoke-LaunchProfile {
     param([Parameter(Mandatory)]$Target)
     try {
@@ -4486,6 +4495,14 @@ function Add-IdentityWatch {
     $watchTimer.Start()
 }
 
+<#
+    .SYNOPSIS
+        Adds a numbered account from the window or tray.
+    .DESCRIPTION
+        Asks about sign-in routing first if that has never been asked, creates and opens the
+        account, queues its identity watch and selects its row, marked as new until renamed.
+        Errors are shown in a message box.
+#>
 function Invoke-AddAccount {
     try {
         Request-SignInRouting -Owner $(if ($form.Visible) { $form } else { $null })
@@ -4501,6 +4518,15 @@ function Invoke-AddAccount {
     $statusLine.Text = "Sign in to '$($created.Name)' in the new Claude window. Press F2 here to name it and pick its colour."
 }
 
+<#
+    .SYNOPSIS
+        Closes a running profile from the window or tray.
+    .DESCRIPTION
+        Errors are shown in a message box.
+    .PARAMETER Target
+        The profile to close; the selected one when omitted. Nothing happens when it is not
+        running.
+#>
 function Invoke-CloseProfile {
     param($Target)
     if (-not $Target) { $Target = Get-SelectedProfile }
@@ -4516,6 +4542,15 @@ function Invoke-CloseProfile {
     }
 }
 
+<#
+    .SYNOPSIS
+        Closes a profile and launches it again.
+    .DESCRIPTION
+        When closing fails it does not launch, because that would only bring the old process
+        forward.
+    .PARAMETER Target
+        The profile to restart; the selected one when omitted.
+#>
 function Invoke-RestartProfile {
     param($Target)
     if (-not $Target) { $Target = Get-SelectedProfile }
