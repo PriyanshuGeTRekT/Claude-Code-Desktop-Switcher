@@ -2613,6 +2613,13 @@ function Get-KeptProfiles {
     return $kept
 }
 
+<#
+    .SYNOPSIS
+        Reads when the watchdog last reopened each profile.
+    .OUTPUTS
+        [hashtable] of profile id to an ISO 8601 time string; empty when watchdog-state.json
+        is missing or unreadable.
+#>
 function Get-WatchdogState {
     $state = @{}
     if (Test-Path -LiteralPath $script:WatchdogStatePath) {
@@ -2621,6 +2628,12 @@ function Get-WatchdogState {
     return $state
 }
 
+<#
+    .SYNOPSIS
+        Saves the watchdog's reopen times to watchdog-state.json.
+    .PARAMETER State
+        Profile id to reopen time, as from Get-WatchdogState.
+#>
 function Set-WatchdogState {
     param([hashtable]$State)
     New-Item -ItemType Directory -Force -Path $script:SwitcherHome | Out-Null
@@ -2629,6 +2642,29 @@ function Set-WatchdogState {
 
 # Which kept accounts to reopen now: closed, by a forced close, and not reopened in the
 # last CooldownMinutes already. Pure, so the tests can feed it cases.
+
+<#
+    .SYNOPSIS
+        Chooses which kept profiles the watchdog should reopen now.
+    .DESCRIPTION
+        A profile qualifies when it is kept, not running, its exit kind is 'forced', and it
+        was not reopened within the cooldown. A reopen time that cannot be read does not
+        hold it back. No I/O, so tests can feed it cases.
+    .PARAMETER Profiles
+        Profile objects (Id, Pid).
+    .PARAMETER Kept
+        From Get-KeptProfiles.
+    .PARAMETER ExitKinds
+        Profile id to 'forced', 'user' or 'unknown'.
+    .PARAMETER LastReopened
+        From Get-WatchdogState.
+    .PARAMETER Now
+        The current time.
+    .PARAMETER CooldownMinutes
+        Minimum minutes between two reopens of one profile. Default 10.
+    .OUTPUTS
+        The profile objects to reopen.
+#>
 function Select-WatchdogTargets {
     param([object[]]$Profiles, [hashtable]$Kept, [hashtable]$ExitKinds, [hashtable]$LastReopened, [datetime]$Now, [int]$CooldownMinutes = 10)
     $targets = @()
@@ -2646,6 +2682,16 @@ function Select-WatchdogTargets {
 
 # The Store package mid-update (its status is not Ok), or an exe that appeared in the
 # last minute: the app is still settling and bringing Default back itself. Wait.
+
+<#
+    .SYNOPSIS
+        Tells whether Claude looks to be in the middle of an update.
+    .DESCRIPTION
+        True when the Store package's status is not Ok, or when Claude.exe was created less
+        than 60 seconds ago.
+    .OUTPUTS
+        [bool]
+#>
 function Test-ClaudeUpdating {
     if ($script:ClaudeApp.Kind -eq 'Msix') {
         $pkg = Get-AppxPackage -Name 'Claude' -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -2656,6 +2702,18 @@ function Test-ClaudeUpdating {
 }
 
 # One pass. Returns the names reopened.
+
+<#
+    .SYNOPSIS
+        Runs one watchdog pass: reopens kept profiles that an update, logoff or restart
+        closed.
+    .DESCRIPTION
+        Does nothing when no profile is kept or Claude is updating. Each chosen profile is
+        started minimized, its time saved in watchdog-state.json and the reopen logged, with
+        3 seconds between profiles. Failures are logged, not thrown.
+    .OUTPUTS
+        The names of the profiles reopened.
+#>
 function Invoke-Watchdog {
     $kept = Get-KeptProfiles
     if (-not $kept.Count) { return @() }
