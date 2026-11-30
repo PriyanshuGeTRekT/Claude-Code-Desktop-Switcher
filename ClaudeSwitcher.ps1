@@ -1586,6 +1586,14 @@ $script:Palette = @(
     @(66, 133, 180), @(76, 150, 96), @(150, 96, 180), @(190, 80, 110),
     @(60, 150, 150), @(90, 110, 200), @(200, 150, 50), @(80, 86, 100))
 
+<#
+    .SYNOPSIS
+        Returns one badge colour from the palette.
+    .PARAMETER Index
+        Palette index; it wraps around past the end.
+    .OUTPUTS
+        [System.Drawing.Color]
+#>
 function Get-PaletteColor {
     param([Parameter(Mandatory)][int]$Index)
     $rgb = $script:Palette[$Index % $script:Palette.Count]
@@ -1635,6 +1643,15 @@ function Set-ProfileMapEntry {
 
 # A colour the user picked in Edit, if any; otherwise -1. Kept apart from the automatic
 # assignment so an upgrade changes nobody's icon file names or taskbar identities.
+
+<#
+    .SYNOPSIS
+        Returns the colour the user picked for a profile in the Edit dialog.
+    .PARAMETER Id
+        The profile id.
+    .OUTPUTS
+        [int] a palette index, or -1 when none was picked.
+#>
 function Get-ProfileChosenColor {
     param([Parameter(Mandatory)][string]$Id)
     $chosen = Get-ProfileMap -Setting 'ChosenColors'
@@ -1642,11 +1659,31 @@ function Get-ProfileChosenColor {
     return -1
 }
 
+<#
+    .SYNOPSIS
+        Saves the colour picked for a profile in the ChosenColors setting.
+    .PARAMETER Id
+        The profile id.
+    .PARAMETER Index
+        Palette index; stored modulo the palette size.
+#>
 function Set-ProfileChosenColor {
     param([Parameter(Mandatory)][string]$Id, [int]$Index)
     Set-ProfileMapEntry -Setting 'ChosenColors' -Id $Id -Value ($Index % $script:Palette.Count)
 }
 
+<#
+    .SYNOPSIS
+        Returns a profile's badge colour as a palette index.
+    .DESCRIPTION
+        A picked colour wins. Otherwise the automatic colour from the Colors setting is
+        used; a profile without one is given the colour fewest existing profiles have (the
+        lowest index on a tie), and that is saved.
+    .PARAMETER Id
+        The profile id.
+    .OUTPUTS
+        [int] a palette index.
+#>
 function Get-ProfileColorIndex {
     param([Parameter(Mandatory)][string]$Id)
     $picked = Get-ProfileChosenColor -Id $Id
@@ -1667,6 +1704,14 @@ function Get-ProfileColorIndex {
     return ($assigned[$Id] % $script:Palette.Count)
 }
 
+<#
+    .SYNOPSIS
+        Returns a profile's badge colour.
+    .PARAMETER Id
+        The profile id.
+    .OUTPUTS
+        [System.Drawing.Color]
+#>
 function Get-ProfileColor {
     param([Parameter(Mandatory)][string]$Id)
     return (Get-PaletteColor -Index (Get-ProfileColorIndex -Id $Id))
@@ -1675,6 +1720,15 @@ function Get-ProfileColor {
 # The suffix a picked colour adds to the icon file name and the taskbar identity, so both
 # change with it (Explorer caches icons by path, Windows caches a button's icon per
 # identity). Nothing is added for the automatic colour.
+
+<#
+    .SYNOPSIS
+        Returns the suffix a picked colour adds to icon file names and taskbar identities.
+    .PARAMETER Id
+        The profile id.
+    .OUTPUTS
+        [string] '-c<index>' for a picked colour, empty for the automatic one.
+#>
 function Get-ProfileColorSuffix {
     param([Parameter(Mandatory)][string]$Id)
     $picked = Get-ProfileChosenColor -Id $Id
