@@ -370,6 +370,8 @@ def pid_alive(pid):
 # ------------------------------------------------------------------------------ launcher --
 
 def split_args(s):
+    """Splits a typed line of flags into arguments at whitespace. Single or double quotes group
+    words and are dropped; an empty pair of quotes gives an empty argument."""
     out, cur, quote, anything = [], "", None, False
     for ch in s:
         if quote:
@@ -392,6 +394,8 @@ def split_args(s):
 
 
 def extra_args(pid_):
+    """The account's extra launch flags from ProfileArgs: a stored list as is, or a typed string
+    split into arguments."""
     v = Settings.map("ProfileArgs").get(pid_)
     if isinstance(v, list):
         return [str(a) for a in v]
@@ -404,6 +408,8 @@ ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def profile_env(pid_):
+    """The account's environment variables from ProfileEnv as strings, skipping names that are not
+    valid variable names."""
     m = Settings.map("ProfileEnv").get(pid_)
     if not isinstance(m, dict):
         return {}
@@ -411,6 +417,8 @@ def profile_env(pid_):
 
 
 def launch_command(app, profile, trailing=()):
+    """The argv that starts Claude for this account: its own --user-data-dir and --class unless it
+    is Default, then its extra flags, then trailing."""
     cmd = [app]
     if not profile.is_default:
         cmd += ["--user-data-dir=%s" % profile.data_dir, "--class=%s" % profile.wm_class]
@@ -418,6 +426,9 @@ def launch_command(app, profile, trailing=()):
 
 
 def spawn(cmd, env_extra=None):
+    """Starts cmd detached from the switcher, in the home folder with no stdin or output, with
+    env_extra added to the environment. The switcher's own CLAUDE_SWITCHER_* test and override
+    variables are dropped unless env_extra sets them."""
     env = dict(os.environ)
     env.update(env_extra or {})
     # Our test and override variables are for the switcher, not for Claude.
@@ -1793,6 +1804,8 @@ def run_gui(snapshot=None, appearance=None, snapshot_edit=None):
 
 
 def parse_env(text):
+    """Parses NAME=value lines into (dict, bad lines). Blank lines and # comments are skipped; a
+    line with no = or an invalid name goes into the bad list."""
     env, bad = {}, []
     for raw in text.splitlines():
         line = raw.strip()
