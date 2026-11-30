@@ -4214,6 +4214,22 @@ $chkTray.Checked   = ((Get-Setting 'KeepInTray') -ne $false)
 $chkTray.Add_CheckedChanged({ Set-Setting 'KeepInTray' $chkTray.Checked })
 $form.Controls.Add($chkTray)
 
+<#
+    .SYNOPSIS
+        Adds a flat button to the switcher window's bottom row.
+    .PARAMETER Text
+        The caption.
+    .PARAMETER X
+        Left edge in pixels; the row sits at y 426.
+    .PARAMETER Width
+        Width in pixels. Default 108.
+    .PARAMETER Primary
+        Draw it in the accent colour with bold text.
+    .PARAMETER Anchor
+        The button's Anchor. Default 'Left,Bottom'.
+    .OUTPUTS
+        [System.Windows.Forms.Button]
+#>
 function New-Button {
     param([string]$Text, [int]$X, [int]$Width = 108, [switch]$Primary, [string]$Anchor = 'Left,Bottom')
     $b           = New-Object System.Windows.Forms.Button
@@ -4253,6 +4269,17 @@ $tips.SetToolTip($btnTransfer, 'Copy Claude Code chats from this account to anot
 $tips.SetToolTip($btnClose, "Close this account's Claude window and end its process")
 $tips.SetToolTip($btnRename, 'Name, badge colour, environment variables and launch flags (F2)')
 
+<#
+    .SYNOPSIS
+        Returns the list image key for a profile's 20 px badged icon, adding the image when
+        needed.
+    .DESCRIPTION
+        Keyed by profile id and badge letter.
+    .PARAMETER Target
+        A profile object.
+    .OUTPUTS
+        [string]
+#>
 function Get-ProfileImageKey {
     param([Parameter(Mandatory)]$Target)
     $letter = $(if ($Target.IsDefault) { '' } else { Get-BadgeLetter -Label $Target.Name })
@@ -4266,6 +4293,16 @@ function Get-ProfileImageKey {
 
 $script:ListSignature = ''
 
+<#
+    .SYNOPSIS
+        Refreshes the profile list, the status line and the buttons.
+    .DESCRIPTION
+        Skips the rebuild when no profile's id, name, process or last-used time has changed,
+        unless Force is given. The selected profile stays selected; otherwise the first row
+        is.
+    .PARAMETER Force
+        Rebuild even when nothing has changed.
+#>
 function Update-List {
     param([switch]$Force)
     $selectedId = $null
@@ -4324,11 +4361,24 @@ function Update-List {
     Update-Buttons
 }
 
+<#
+    .SYNOPSIS
+        Returns the profile of the selected row.
+    .OUTPUTS
+        The profile object, or $null when nothing is selected.
+#>
 function Get-SelectedProfile {
     if ($listView.SelectedItems.Count -eq 0) { return $null }
     return $listView.SelectedItems[0].Tag
 }
 
+<#
+    .SYNOPSIS
+        Sets the Launch, Close and Delete buttons for the selected profile.
+    .DESCRIPTION
+        Launch reads 'Switch to' for a running profile; Close is enabled only for a running
+        one, and Delete for any but Default.
+#>
 function Update-Buttons {
     $p = Get-SelectedProfile
     $btnLaunch.Text    = $(if ($p -and $p.Pid) { 'Switch to' } else { 'Launch' })
@@ -4336,6 +4386,12 @@ function Update-Buttons {
     $btnDelete.Enabled = [bool]($p -and -not $p.IsDefault)
 }
 
+<#
+    .SYNOPSIS
+        Selects a profile's row and scrolls it into view.
+    .PARAMETER Id
+        The profile id.
+#>
 function Select-ProfileRow {
     param([string]$Id)
     foreach ($i in $listView.Items) { if ($i.Tag.Id -eq $Id) { $i.Selected = $true; $i.Focused = $true; $i.EnsureVisible() } }
