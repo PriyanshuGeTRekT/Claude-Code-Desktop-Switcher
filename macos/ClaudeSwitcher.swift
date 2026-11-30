@@ -202,6 +202,8 @@ enum Profiles {
 // MARK: - Running copies
 
 enum Processes {
+    /// Every process as a "pid args" line from ps, with full command lines; empty when ps cannot
+    /// run.
     static func psLines() -> [String] {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/ps")
@@ -243,6 +245,7 @@ enum Processes {
         return map
     }
 
+    /// True while the process exists, including one the switcher is not allowed to signal (EPERM).
     static func alive(_ pid: pid_t) -> Bool {
         if kill(pid, 0) == 0 { return true }
         return errno == EPERM
@@ -344,6 +347,8 @@ enum Launcher {
         throw SwitcherError("macOS would not let the switcher quit '\(profile.name)' (process \(pid)).")
     }
 
+    /// Checks every 0.2 s, running the run loop in between, until the process is gone or `seconds`
+    /// have passed. Returns true when it went.
     static func waitGone(_ pid: pid_t, _ seconds: TimeInterval) -> Bool {
         let until = Date().addingTimeInterval(seconds)
         while Date() < until {
