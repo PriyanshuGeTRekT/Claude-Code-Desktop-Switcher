@@ -5,7 +5,8 @@
 # Usage: macos/tests/run-tests.sh path/to/ClaudeSwitcher [screenshot-folder]
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-bin="$1"
+bin="${1:-}"
+[ -x "$bin" ] || { echo "Usage: macos/tests/run-tests.sh path/to/ClaudeSwitcher [screenshot-folder]" >&2; exit 2; }
 shots="${2:-}"
 root="$(mktemp -d)/switcher test"
 export CLAUDE_SWITCHER_SUPPORT_DIR="$root/Application Support"
