@@ -6,6 +6,19 @@ Each version links to its GitHub release, which has the downloads and checksums.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-10-18
+
+### Added
+- **Sign-in routing** (#4): a browser sign-in reaches the account you were adding, not your original account. Off until you agree to it.
+- **A taskbar button per account** (#5), with its coloured badge.
+- **Cowork's local workspace starts in every account** (#6); each runs its own local VM.
+
+### Changed
+- Extra accounts move once, automatically, from `%LOCALAPPDATA%\ClaudeProfiles\<name>` to `%LOCALAPPDATA%\ClaudeProfile-<name>`, leaving a junction at the old place.
+- Launching an account adds its Start menu shortcut if it doesn't have one.
+
+[2.1.0]: https://github.com/PriyanshuGeTRekT/Claude-Code-Desktop-Switcher/releases/tag/v2.1.0
+
 ## [2.0.1] - 2026-10-07
 
 ### Fixed
