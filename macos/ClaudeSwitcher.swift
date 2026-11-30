@@ -827,7 +827,9 @@ enum Router {
     static var pendingURL: URL { Watchdog.home.appendingPathComponent("pending-sign-in.json") }
     static var logURL: URL { Watchdog.home.appendingPathComponent("router.log") }
 
+    /// True when sign-in routing is turned on in settings.json.
     static func isOn() -> Bool { (Settings.load()["SignInRouting"] as? Bool) == true }
+    /// Appends a timestamped line to router.log.
     static func log(_ message: String) { appendLine(logURL, message) }
 
     /// claude:// and only characters RFC 3986 allows in a URI: no spaces, quotes or control
@@ -852,14 +854,18 @@ enum Router {
         return false
     }
 
+    /// Records that this account is waiting for a sign-in, for the next `minutes`.
     static func setPending(_ id: String, minutes: Double = 15) {
         try? FileManager.default.createDirectory(at: Watchdog.home, withIntermediateDirectories: true)
         let d: [String: Any] = ["Profile": id, "Expires": Date().addingTimeInterval(minutes * 60).timeIntervalSince1970]
         if let data = try? JSONSerialization.data(withJSONObject: d) { try? data.write(to: pendingURL) }
     }
 
+    /// Forgets the account waiting for a sign-in, if any.
     static func clearPending() { try? FileManager.default.removeItem(at: pendingURL) }
 
+    /// The id of the account waiting for a sign-in, or nil. An expired or unreadable record is
+    /// deleted.
     static func pending() -> String? {
         guard let data = try? Data(contentsOf: pendingURL) else { return nil }
         guard let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -868,6 +874,9 @@ enum Router {
         return id
     }
 
+    /// Picks the account a sign-in is for, with the reason: the pending account, else the only open
+    /// one that is signed out, else the open one owning the frontmost window. Default is never
+    /// picked; nil means none qualified.
     static func select(_ profiles: [Profile], signedIn: [String: Bool], pending: String?, frontmost: pid_t?) -> (Profile, String)? {
         if let id = pending, let hit = profiles.first(where: { $0.id == id && !$0.isDefault }) { return (hit, "launched while signed out") }
         let open = profiles.filter { $0.pid != nil && !$0.isDefault }
@@ -889,6 +898,8 @@ enum Router {
         return nil
     }
 
+    /// The account Open Other Links In names, or nil when that is unset, Default, or no longer
+    /// exists.
     static func otherLinkTarget() -> Profile? {
         guard let id = Settings.load()["OpenLinksIn"] as? String, id != defaultID,
               let p = Profiles.resolve(id), !p.isDefault else { return nil }
