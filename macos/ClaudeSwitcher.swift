@@ -1102,6 +1102,7 @@ enum Updater {
         return URL(fileURLWithPath: d, isDirectory: true)
     }
 
+    /// Compares two version strings by their leading dotted numbers: -1, 0 or 1.
     static func compare(_ a: String, _ b: String) -> Int {
         func parts(_ v: String) -> [Int] {
             let head = v.prefix { $0.isNumber || $0 == "." }
@@ -1115,6 +1116,7 @@ enum Updater {
         return 0
     }
 
+    /// The SHA-256 listed for `file` in the text of a SHA256SUMS.txt, lower-cased, or nil.
     static func publishedHash(_ sums: String, file: String) -> String? {
         for line in sums.components(separatedBy: .newlines) {
             let parts = line.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1).map(String.init)
@@ -1126,8 +1128,11 @@ enum Updater {
         return nil
     }
 
+    /// The SHA-256 of `data` as lower-case hex.
     static func sha256(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
+    /// Runs the request synchronously with the switcher's User-Agent. Returns the body and the
+    /// final URL after redirects; throws on any status other than 200.
     static func fetch(_ request: URLRequest) throws -> (Data, URL) {
         var req = request
         req.setValue("ClaudeProfileSwitcher/\(switcherVersion) (macOS)", forHTTPHeaderField: "User-Agent")
@@ -1142,6 +1147,8 @@ enum Updater {
         return (got.0 ?? Data(), http.url ?? req.url!)
     }
 
+    /// The newest release's version, from the tag GitHub's releases/latest redirects to, or from
+    /// the local feed's latest-version file.
     static func latestVersion() throws -> String {
         if let dir = localFeed {
             return try String(contentsOf: dir.appendingPathComponent("latest-version"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1154,6 +1161,7 @@ enum Updater {
         return String(tag.dropFirst())
     }
 
+    /// One file of the latest release, or of the local feed.
     static func download(_ name: String) throws -> Data {
         if let dir = localFeed { return try Data(contentsOf: dir.appendingPathComponent(name)) }
         return try fetch(URLRequest(url: URL(string: "https://github.com/\(repo)/releases/latest/download/\(name)")!, timeoutInterval: 180)).0
@@ -1166,6 +1174,8 @@ enum Updater {
         return compare(v, switcherVersion) > 0 ? v : nil
     }
 
+    /// True when the daily update check has not run in the last 24 hours, unless update checks are
+    /// turned off.
     static func isDue() -> Bool {
         if (Settings.load()["UpdateCheck"] as? Bool) == false { return false }
         guard let s = Settings.load()["LastUpdateCheck"] as? String, let last = ISO8601DateFormatter().date(from: s) else { return true }
