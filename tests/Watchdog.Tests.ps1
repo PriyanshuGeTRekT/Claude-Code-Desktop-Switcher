@@ -53,6 +53,25 @@ Assert (@(Select-WatchdogTargets -Profiles $profiles -Kept @{} -ExitKinds $kinds
 $targets = @(Select-WatchdogTargets -Profiles $profiles -Kept $kept -ExitKinds $kinds -LastReopened @{} -Now $now)
 Assert (($targets | ForEach-Object { $_.Id }) -join ',' -eq 'Work,Recent') 'Without a cooldown both forced accounts should reopen'
 
+# The cooldown survives the state file: each -Watch is a new process that reads it back.
+foreach ($name in @('Get-WatchdogState', 'Set-WatchdogState')) {
+    $node = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name}, $true)
+    if (-not $node) { throw "Missing function: $name" }
+    . ([scriptblock]::Create($node.Extent.Text))
+}
+$script:SwitcherHome = Join-Path ([IO.Path]::GetTempPath()) ('claude-watchdog-test-' + [guid]::NewGuid().ToString('N'))
+$script:WatchdogStatePath = Join-Path $script:SwitcherHome 'watchdog-state.json'
+try {
+    Assert ((Get-WatchdogState).Count -eq 0) 'State without a file should be empty'
+    Set-WatchdogState -State $last
+    $read = Get-WatchdogState
+    Assert ($read.Count -eq 2 -and $read.ContainsKey('Recent')) "State not read back: $($read.Keys -join ',')"
+    $targets = @(Select-WatchdogTargets -Profiles $profiles -Kept $kept -ExitKinds $kinds -LastReopened $read -Now $now)
+    Assert ($targets.Count -eq 1 -and $targets[0].Id -eq 'Work') "Cooldown lost through the state file: $(($targets | ForEach-Object { $_.Id }) -join ',')"
+    [IO.File]::WriteAllText($script:WatchdogStatePath, 'not json')
+    Assert ((Get-WatchdogState).Count -eq 0) 'An unreadable state file should count as empty'
+} finally { Remove-Item -LiteralPath $script:SwitcherHome -Recurse -Force -ErrorAction SilentlyContinue }
+
 # The kept map reads only true values.
 $script:Settings = @{ KeepRunning = [pscustomobject]@{ A = $true; B = $false; C = 'yes' } }
 function Get-Setting { param($Name) return $script:Settings[$Name] }
