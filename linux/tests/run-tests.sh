@@ -184,6 +184,7 @@ sw --handle-link "claude://claude.ai/chat/x?n=four" >/dev/null
 check "... or to the account Open Other Links In names" 'reached "n=four" "Client Acme"'
 sw --handle-link 'claude://claude.ai/sso-callback?code=five six' >/dev/null; sleep 0.5
 check "a malformed link is refused" '! grep -q "code=five" "$log" && grep -q "Refused" "$P/.switcher/router.log"'
+check "--open-link refuses a link that is not claude://" '! sw --open-link "https://example.com/?n=eight" --account "Client Acme" >/dev/null && ! grep -q "n=eight" "$log"'
 if command -v gio >/dev/null; then
     gio open "claude://claude.ai/chat/x?n=seven" >/dev/null 2>&1
     check "a link opened through the desktop reaches the router" 'reached "n=seven" "Client Acme"'
