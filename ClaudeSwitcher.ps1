@@ -768,6 +768,13 @@ if ($ClaudePath) { Set-Setting 'ClaudePath' $script:ClaudeApp.Exe }
 # ------------------------------------------------------------------- native --
 
 # Compiling this costs a moment, so it only happens on paths that need it.
+
+<#
+    .SYNOPSIS
+        Loads System.Drawing and compiles the Native.WinApi P/Invoke class.
+    .DESCRIPTION
+        Safe to call repeatedly: the class is compiled only the first time in a process.
+#>
 function Initialize-Native {
     Add-Type -AssemblyName System.Drawing
     if ('Native.WinApi' -as [type]) { return }
@@ -815,6 +822,20 @@ function Get-ProfilePath {
 }
 
 # Matches the desktop app's own executable, whichever version of it is running.
+
+<#
+    .SYNOPSIS
+        Builds a regex matching the desktop app's Claude.exe path, whichever version is
+        running.
+    .DESCRIPTION
+        For the Store build it matches any version of the same package under WindowsApps, so
+        an instance still on the previous build counts. For the installer build it matches
+        the folder holding Claude.exe, or the one above it when that is a versioned app-*
+        folder. This is what tells the desktop app apart from the Claude Code CLI, which is
+        also called claude.exe.
+    .OUTPUTS
+        [string] a regex anchored at the start of the path.
+#>
 function Get-DesktopExePattern {
     $dir = Split-Path $script:ClaudeExe -Parent
     if ($script:ClaudeApp.Kind -eq 'Msix') {
@@ -830,6 +851,18 @@ function Get-DesktopExePattern {
     return '^' + [regex]::Escape($dir) + '\\'
 }
 
+<#
+    .SYNOPSIS
+        Finds the running desktop Claude main processes and the profile folder each one
+        uses.
+    .DESCRIPTION
+        Asks WMI for Claude.exe processes, keeps those without a --type= switch whose path
+        matches Get-DesktopExePattern, and reads --user-data-dir from the command line. A
+        process without one counts as Default. When two processes report the same folder,
+        the first one found is kept.
+    .OUTPUTS
+        [hashtable] of profile folder (no trailing backslash) to process id.
+#>
 function Get-RunningProfileMap {
     # Maps a profile directory to the PID of the top-level Claude window process.
     # Child processes carry --type=renderer and friends, so they are filtered out. The
@@ -964,6 +997,17 @@ function Add-ClaudeAccount {
     return $created
 }
 
+<#
+    .SYNOPSIS
+        Brings a Claude process's main window to the front.
+    .DESCRIPTION
+        Restores the window first when it is minimized.
+    .PARAMETER ProcessId
+        The Claude main process.
+    .OUTPUTS
+        [bool] $false when the process is gone or has no main window (hidden to the tray,
+        for one); otherwise $true.
+#>
 function Show-ProfileWindow {
     param([Parameter(Mandatory)][int]$ProcessId)
     $proc = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
