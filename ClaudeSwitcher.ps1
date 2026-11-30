@@ -2847,12 +2847,34 @@ function Uninstall-Switcher {
 
 # Replaces the Windows user name in a block of text, the one thing in paths that
 # identifies a reporter (the issue templates ask for that).
+
+<#
+    .SYNOPSIS
+        Replaces the Windows user name in a block of text with <user>.
+    .DESCRIPTION
+        Case-insensitive, anywhere in the text. The text comes back unchanged when USERNAME
+        is not set.
+    .PARAMETER Text
+        The text to clean.
+    .OUTPUTS
+        [string]
+#>
 function Hide-UserName {
     param([string]$Text)
     if (-not $env:USERNAME) { return $Text }
     return ($Text -replace ('(?i)' + [regex]::Escape($env:USERNAME)), '<user>')
 }
 
+<#
+    .SYNOPSIS
+        Returns the last lines of a log file, indented, for the diagnostics report.
+    .PARAMETER Path
+        The log file.
+    .PARAMETER Lines
+        How many lines. Default 5.
+    .OUTPUTS
+        [string[]] the lines; a single '(no <file name>)' line when the file does not exist.
+#>
 function Get-LogTailText {
     param([Parameter(Mandatory)][string]$Path, [int]$Lines = 5)
     if (-not (Test-Path -LiteralPath $Path)) { return @("  (no $(Split-Path $Path -Leaf))") }
@@ -2860,6 +2882,18 @@ function Get-LogTailText {
 }
 
 # What a bug report needs, in one block.
+
+<#
+    .SYNOPSIS
+        Builds the -Doctor report.
+    .DESCRIPTION
+        Lists the switcher, Windows and PowerShell versions, the Claude install (or why none
+        was found), the script paths, shortcut style, sign-in routing, OpenLinksIn, watchdog
+        and update state, one line per account, and the last lines of the error, router,
+        update and watchdog logs. The user name is replaced with <user>.
+    .OUTPUTS
+        [string] the report, lines separated by CRLF.
+#>
 function Get-Diagnostics {
     $out = New-Object System.Collections.Generic.List[string]
     $out.Add("Claude Profile Switcher $($script:SwitcherVersion)")
@@ -4326,6 +4360,12 @@ function Invoke-UpdateSwitcher {
     Exit-Switcher
 }
 
+<#
+    .SYNOPSIS
+        Copies the diagnostics report to the clipboard, from the tray menu.
+    .DESCRIPTION
+        Errors are shown in a message box.
+#>
 function Invoke-CopyDiagnostics {
     try {
         Set-Clipboard -Value (Get-Diagnostics)
