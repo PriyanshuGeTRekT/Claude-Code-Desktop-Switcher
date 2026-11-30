@@ -825,22 +825,30 @@ class Router:
 
     @staticmethod
     def is_on():
+        """True when sign-in routing is turned on in settings.json."""
         return Settings.get("SignInRouting") is True
 
     @staticmethod
     def log(msg):
+        """Appends a timestamped line to router.log."""
         append_line(Router.LOG, msg)
 
     @staticmethod
     def is_safe(link):
+        """True for a claude:// link of at most 2048 characters made only of characters a URI may
+        hold."""
         return isinstance(link, str) and len(link) <= 2048 and bool(Router.SAFE.match(link))
 
     @staticmethod
     def is_sign_in(link):
+        """True for a sign-in callback: claude://login/... or claude://claude.ai/sso-callback."""
         return bool(Router.SIGN_IN.match(link))
 
     @staticmethod
     def signed_in(data_dir):
+        """Whether the account in data_dir is signed in, judged from which keys its config.json has
+        and how long the token cache is, never from the token itself. None when the file is
+        missing or unreadable."""
         try:
             obj = json.loads((Path(data_dir) / "config.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -855,11 +863,13 @@ class Router:
 
     @staticmethod
     def set_pending(pid_, minutes=15):
+        """Records that this account is waiting for a sign-in, for the next minutes."""
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         Router.PENDING.write_text(json.dumps({"Profile": pid_, "Expires": time.time() + minutes * 60}), encoding="utf-8")
 
     @staticmethod
     def clear_pending():
+        """Forgets the account waiting for a sign-in, if any."""
         try:
             Router.PENDING.unlink()
         except OSError:
@@ -867,6 +877,8 @@ class Router:
 
     @staticmethod
     def pending():
+        """The id of the account waiting for a sign-in, or None; an expired or unreadable record is
+        deleted."""
         if not Router.PENDING.exists():
             return None
         try:
