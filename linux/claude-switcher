@@ -84,6 +84,7 @@ def switcher_command():
 class Settings:
     @staticmethod
     def load():
+        """Reads settings.json; an empty dict when it is missing, unreadable or not a JSON object."""
         try:
             with open(SETTINGS_FILE, encoding="utf-8") as f:
                 d = json.load(f)
@@ -93,6 +94,8 @@ class Settings:
 
     @staticmethod
     def save(d):
+        """Writes the whole dict to settings.json, indented with sorted keys, through an owner-only
+        temporary file that then replaces the old one."""
         PROFILE_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
         tmp = SETTINGS_FILE.with_suffix(".tmp")
         # Owner only from the start: ProfileEnv can hold tokens or proxy passwords, and a
@@ -105,15 +108,18 @@ class Settings:
 
     @staticmethod
     def get(key, default=None):
+        """One top-level value from settings.json, or default when it is not set."""
         return Settings.load().get(key, default)
 
     @staticmethod
     def map(key):
+        """A top-level value that should be a dict (one entry per account), or {} when it is not."""
         v = Settings.load().get(key)
         return v if isinstance(v, dict) else {}
 
     @staticmethod
     def set(key, value):
+        """Stores one top-level value and saves; None removes the key."""
         d = Settings.load()
         if value is None:
             d.pop(key, None)
@@ -123,6 +129,7 @@ class Settings:
 
     @staticmethod
     def set_entry(key, pid, value):
+        """Stores one account's entry in the dict under key and saves; None removes that entry."""
         d = Settings.load()
         m = d.get(key) if isinstance(d.get(key), dict) else {}
         if value is None:
