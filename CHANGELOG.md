@@ -6,6 +6,16 @@ Each version links to its GitHub release, which has the downloads and checksums.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2026-10-07
+
+### Fixed
+- Transfer chats said an account "has not used Claude Code yet" on some Store (MSIX) installs, where Windows keeps a second account's files inside Claude's package folder. Chat transfer now looks there too, in both directions.
+
+### Added
+- The first automated tests, covering chat transfer, run in CI on Windows PowerShell 5.1 and PowerShell 7.
+
+[2.0.1]: https://github.com/PriyanshuGeTRekT/Claude-Code-Desktop-Switcher/releases/tag/v2.0.1
+
 ## [2.0.0] - 2026-09-30
 
 One-click accounts on Windows.
