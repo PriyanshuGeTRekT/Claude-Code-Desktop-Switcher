@@ -539,10 +539,13 @@ enum Watchdog {
         return Array(text.components(separatedBy: .newlines).filter { !$0.isEmpty }.suffix(lines))
     }
 
+    /// The ids of the accounts marked KeepRunning.
     static func kept() -> Set<String> {
         Set(Settings.map("KeepRunning").compactMap { ($0.value as? Bool) == true ? $0.key : nil })
     }
 
+    /// The accounts to reopen: kept, not open, whose log ended in a forced close, and not reopened
+    /// within the last `cooldown` seconds.
     static func select(_ profiles: [Profile], kept: Set<String>, kinds: [String: String], last: [String: Date], now: Date, cooldown: TimeInterval = 600) -> [Profile] {
         profiles.filter { p in
             kept.contains(p.id) && p.pid == nil && kinds[p.id] == "forced" &&
@@ -550,6 +553,7 @@ enum Watchdog {
         }
     }
 
+    /// Appends a timestamped line to watchdog.log, starting it afresh once it passes 100 KB.
     static func write(_ message: String) {
         try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         if let size = (try? FileManager.default.attributesOfItem(atPath: logURL.path)[.size] as? Int), size > 100_000 {
@@ -560,11 +564,14 @@ enum Watchdog {
         else { try? Data(line.utf8).write(to: logURL) }
     }
 
+    /// When each account was last reopened, from watchdog-state.json; empty when there is nothing
+    /// to read.
     static func loadState() -> [String: Date] {
         guard let data = try? Data(contentsOf: stateURL), let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Double] else { return [:] }
         return raw.mapValues { Date(timeIntervalSince1970: $0) }
     }
 
+    /// Saves when each account was last reopened to watchdog-state.json.
     static func saveState(_ state: [String: Date]) {
         try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         if let data = try? JSONSerialization.data(withJSONObject: state.mapValues { $0.timeIntervalSince1970 }) { try? data.write(to: stateURL) }
