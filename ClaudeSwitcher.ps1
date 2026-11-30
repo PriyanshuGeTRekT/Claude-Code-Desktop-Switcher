@@ -2058,11 +2058,29 @@ namespace ClaudeSwitcher
 '@
 
 # Compiled in memory, only on the paths that tag a window or a shortcut.
+
+<#
+    .SYNOPSIS
+        Compiles the ClaudeSwitcher.TaskbarIdentity helper class, once per process.
+#>
 function Initialize-TaskbarIdentity {
     if ('ClaudeSwitcher.TaskbarIdentity' -as [type]) { return }
     Add-Type -TypeDefinition $script:TaskbarIdentitySource
 }
 
+<#
+    .SYNOPSIS
+        Builds the AppUserModelID that gives a profile's windows their own taskbar button.
+    .DESCRIPTION
+        The shape is ClaudeProfileSwitcher.Profile<readable id>.h<hash>.b<letter code>, plus
+        .c<n> for a picked colour. The readable part keeps up to 32 letters and digits of
+        the id; the first 10 hex digits of the id's SHA-256 keep it unique. The badge letter
+        and colour are included because Windows caches a group's icon per identity.
+    .PARAMETER Target
+        A profile object (Id, Name).
+    .OUTPUTS
+        [string]
+#>
 function Get-ProfileAumid {
     # Unique per profile (the readable part loses spaces and symbols, the hash does not) and
     # per badge letter. Letters only, digits and dots, well under the 128 character limit.
@@ -2076,6 +2094,16 @@ function Get-ProfileAumid {
     return ('ClaudeProfileSwitcher.Profile{0}.h{1}.b{2:x4}' -f $readable, $hash, $letter) + (Get-ProfileColorSuffix -Id $Target.Id).Replace('-', '.')
 }
 
+<#
+    .SYNOPSIS
+        Returns the command a pinned taskbar button runs to open the profile.
+    .DESCRIPTION
+        The same launcher command as the profile's shortcuts, with -Launch <id>.
+    .PARAMETER Target
+        A profile object.
+    .OUTPUTS
+        [string] the quoted executable followed by its arguments.
+#>
 function Get-ProfileRelaunchCommand {
     # What a pinned taskbar button runs: the same launcher as the profile's shortcuts.
     param([Parameter(Mandatory)]$Target)
@@ -2087,6 +2115,17 @@ function Get-ProfileRelaunchCommand {
 # so it must not be freed while any window may still use it. One per profile and letter.
 $script:IdentityIcons = @{}
 
+<#
+    .SYNOPSIS
+        Returns an icon handle for a profile's badged icon, for WM_SETICON.
+    .DESCRIPTION
+        Drawn at 256 px. Handles are cached in $script:IdentityIcons per profile, letter and
+        colour and never freed, because windows go on drawing with them.
+    .PARAMETER Target
+        A profile object (Id, Name).
+    .OUTPUTS
+        [IntPtr] an HICON.
+#>
 function Get-ProfileIconHandle {
     param([Parameter(Mandatory)]$Target)
     # Loads System.Drawing, which Get-ProfileColor needs: -Launch reaches here before
