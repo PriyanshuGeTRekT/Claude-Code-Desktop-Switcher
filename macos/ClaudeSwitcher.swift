@@ -1885,7 +1885,7 @@ With no arguments it runs as a menu bar app. From a terminal:
                               Open a claude:// link in one account
   --status                    Sign-in routing and the claude:// handler
   --check-update              Is there a newer switcher?
-  --update                    Install it (checksum verified), then restart the switcher
+  --update                    Install it (checksum verified); reopen the switcher to use it
   --doctor                    What a bug report needs, user name redacted
   --uninstall [--remove-profiles]
                               Remove what the switcher made outside your accounts
