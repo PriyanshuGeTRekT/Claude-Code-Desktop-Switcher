@@ -3634,6 +3634,12 @@ function Unregister-SignInRouter {
     return $done
 }
 
+<#
+    .SYNOPSIS
+        Describes the sign-in routing state in one line, for -Status and -Doctor.
+    .OUTPUTS
+        [string] 'off', or what is on and what is still missing.
+#>
 function Get-RouterStateText {
     if (-not (Test-SignInRoutingOn)) { return 'off' }
     if (-not (Test-RouterRegistered)) { return 'on, but Claude has the claude:// handler back (taken again at the next launch)' }
@@ -3641,6 +3647,13 @@ function Get-RouterStateText {
     return 'on: sign-ins go to the account that asked'
 }
 
+<#
+    .SYNOPSIS
+        Opens Settings > Default apps at the router's page.
+    .DESCRIPTION
+        Windows versions that do not know the registeredAppUser parameter open the Default
+        apps list instead.
+#>
 function Open-RouterDefaultAppsPage {
     # Opens straight at the router's page on Windows 11 with the 2023-04 update or later,
     # and at the Default apps list everywhere else.
@@ -3649,6 +3662,16 @@ function Open-RouterDefaultAppsPage {
 
 # Returns $true when sign-ins now reach the router, $false while the Store build still
 # needs the user's pick in Settings.
+
+<#
+    .SYNOPSIS
+        Turns sign-in routing on.
+    .DESCRIPTION
+        Registers the router, saves SignInRouting as true and logs it.
+    .OUTPUTS
+        [bool] $true when links reach the router now; $false while the Store build still
+        needs the user's pick in Settings.
+#>
 function Enable-SignInRouting {
     Register-SignInRouter
     Set-Setting 'SignInRouting' $true
@@ -3656,6 +3679,15 @@ function Enable-SignInRouting {
     return (Test-RouterChosen)
 }
 
+<#
+    .SYNOPSIS
+        Turns sign-in routing off and puts Claude's claude:// handler back.
+    .DESCRIPTION
+        Saves SignInRouting as false, clears any pending sign-in, logs it, then runs
+        Unregister-SignInRouter.
+    .OUTPUTS
+        The lines from Unregister-SignInRouter.
+#>
 function Disable-SignInRouting {
     Set-Setting 'SignInRouting' $false
     Clear-PendingSignIn
@@ -3665,6 +3697,16 @@ function Disable-SignInRouting {
     Unregister-SignInRouter
 }
 
+<#
+    .SYNOPSIS
+        Prepares sign-in routing as a profile launches.
+    .DESCRIPTION
+        A profile other than Default that is not known to be signed in is recorded as
+        expecting the next sign-in. The router is registered again when Claude has taken the
+        handler back.
+    .PARAMETER Id
+        The profile id being launched.
+#>
 function Update-SignInRouting {
     # Called as a profile launches while routing is on. A profile that is not signed in
     # yet is about to be, so its sign-in is the one to expect.
@@ -3676,6 +3718,15 @@ function Update-SignInRouting {
     if (-not (Test-RouterRegistered)) { Register-SignInRouter }
 }
 
+<#
+    .SYNOPSIS
+        Stays for a while after a launch to take the claude:// handler back.
+    .DESCRIPTION
+        Checks once a second and registers the router again whenever Claude has rewritten
+        the key. Used by shortcut launches, which have no tray timer to do it.
+    .PARAMETER Seconds
+        How long to keep checking. Default 20.
+#>
 function Wait-RouterRetake {
     # Claude rewrites the claude:// key a few seconds into starting. Shortcuts run without
     # the tray's timer, so the launching process stays a little while to take it back.
