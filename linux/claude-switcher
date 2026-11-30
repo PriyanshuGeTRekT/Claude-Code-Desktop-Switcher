@@ -892,6 +892,9 @@ class Router:
 
     @staticmethod
     def select(profiles, signed, pending, front):
+        """Picks the account a sign-in is for, as (profile, reason): the pending account, else the
+        only open one that is signed out, else the open one whose pid is front. Default is never
+        picked; None means none qualified."""
         if pending:
             for p in profiles:
                 if p.id == pending and not p.is_default:
@@ -925,6 +928,8 @@ class Router:
 
     @staticmethod
     def other_link_target():
+        """The account Open Other Links In names, or None when that is unset, Default, or no longer
+        exists."""
         pid_ = Settings.get("OpenLinksIn")
         if not isinstance(pid_, str) or pid_ == DEFAULT_ID:
             return None
@@ -933,6 +938,8 @@ class Router:
 
     @staticmethod
     def deliver(link, target):
+        """Hands link to target by starting its Claude with the link as an argument, which Electron
+        passes to the copy already open there. Returns how, for the log."""
         app = require_claude()
         if not target.is_default:
             target.data_dir.mkdir(parents=True, exist_ok=True)
@@ -941,6 +948,10 @@ class Router:
 
     @staticmethod
     def handle(link):
+        """What the switcher does with a claude:// link from the desktop. Refuses unsafe links. With
+        routing off, or for a link that is not a sign-in and has no Open Other Links In account,
+        it goes to Default; otherwise to the account select picks, falling back to Default. With
+        routing on, it then keeps watching the handler."""
         if not Router.is_safe(link):
             Router.log("Refused a claude:// link that failed validation.")
             return
@@ -1124,6 +1135,8 @@ class Router:
 
     @staticmethod
     def status_text():
+        """A few lines on routing: whether it is on, what opens claude:// links, where other links
+        go, and any account waiting to sign in."""
         other = Router.other_link_target()
         lines = ["Sign-in routing:  %s" % ("on" if Router.is_on() else "off"),
                  "claude:// links open in: %s" % (Router.handler() or "nothing set"),
