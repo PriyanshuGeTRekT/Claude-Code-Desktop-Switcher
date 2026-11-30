@@ -88,6 +88,7 @@ check "settings.json, which can hold tokens, is readable by its owner only" '[ "
 sw --edit "Account 2" --color 3 --flags="--x-one --x-two" --env EXTRA=1 >/dev/null
 setting() { "$py" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(json.dumps(d.get(sys.argv[2],{}).get(sys.argv[3])))' "$P/settings.json" "$@"; }
 check "--edit saves the colour" '[ "$(setting ChosenColors "Account 2")" = 3 ]'
+check "--edit refuses a colour outside 0-7 and keeps the old one" '! sw --edit "Account 2" --color 8 >/dev/null && [ "$(setting ChosenColors "Account 2")" = 3 ]'
 check "--edit saves the flags" 'setting ProfileArgs "Account 2" | grep -qF -- "--x-one --x-two"'
 check "--edit adds the variable and keeps the others" 'setting ProfileEnv "Account 2" | grep -qF "\"EXTRA\": \"1\"" && setting ProfileEnv "Account 2" | grep -qF "peer-2"'
 check "--edit refuses a taken name and saves nothing" '! sw --edit "Account 2" --name Default --color 5 >/dev/null && grep -q "\"Account 2\": 3" "$P/settings.json"'

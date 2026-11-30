@@ -2050,7 +2050,9 @@ def main(argv):
         if o.color is not None:
             if p.is_default:
                 raise SwitcherError("The Default profile keeps Claude's own icon.")
-            Settings.set_entry("ChosenColors", p.id, o.color % len(PALETTE))
+            if not 0 <= o.color < len(PALETTE):
+                raise SwitcherError("--color takes 0 to %d. Nothing was saved." % (len(PALETTE) - 1))
+            Settings.set_entry("ChosenColors", p.id, o.color)
         if o.flags is not None:
             Settings.set_entry("ProfileArgs", p.id, o.flags.strip() or None)
         if o.clear_env or o.env:
