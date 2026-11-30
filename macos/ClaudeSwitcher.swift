@@ -1229,19 +1229,23 @@ enum Palette {
         (66, 133, 180), (76, 150, 96), (150, 96, 180), (190, 80, 110),
         (60, 150, 150), (90, 110, 200), (200, 150, 50), (80, 86, 100)]
 
+    /// Any stored number to a palette slot. Swift's % keeps the sign, so a negative value
+    /// typed into settings.json would otherwise index before the start and crash.
+    static func slot(_ i: Int) -> Int { (i % rgb.count + rgb.count) % rgb.count }
+
     static func color(_ i: Int) -> NSColor {
-        let c = rgb[i % rgb.count]
+        let c = rgb[slot(i)]
         return NSColor(srgbRed: c.0 / 255, green: c.1 / 255, blue: c.2 / 255, alpha: 1)
     }
 
     /// A colour picked by the user, else one assigned once, the least used, and kept.
     static func index(for id: String) -> Int {
-        if let v = Settings.map("ChosenColors")[id] as? Int { return v % rgb.count }
+        if let v = Settings.map("ChosenColors")[id] as? Int { return slot(v) }
         var assigned = Settings.map("Colors").compactMapValues { $0 as? Int }
-        if let v = assigned[id] { return v % rgb.count }
+        if let v = assigned[id] { return slot(v) }
         let alive = Set(Profiles.ids())
         var use = Array(repeating: 0, count: rgb.count)
-        for (k, v) in assigned where alive.contains(k) { use[v % rgb.count] += 1 }
+        for (k, v) in assigned where alive.contains(k) { use[slot(v)] += 1 }
         let pick = use.indices.min { use[$0] < use[$1] } ?? 0
         assigned[id] = pick
         try? Settings.set("Colors", assigned)
