@@ -2415,6 +2415,20 @@ function Get-StartupShortcutPath {
     return (Join-Path ([Environment]::GetFolderPath('Startup')) 'Claude Profile Switcher.lnk')
 }
 
+<#
+    .SYNOPSIS
+        Changes a profile's display name and remakes its shortcuts under the new name.
+    .DESCRIPTION
+        The folder and id stay the same. Shortcuts named after the old label are deleted and
+        made again in the same folders. Throws the Test-ProfileName message when the name is
+        refused.
+    .PARAMETER Target
+        The profile object.
+    .PARAMETER NewName
+        The new display name.
+    .OUTPUTS
+        The updated profile object.
+#>
 function Rename-ClaudeProfile {
     param([Parameter(Mandatory)]$Target, [Parameter(Mandatory)][string]$NewName)
     $err = Test-ProfileName -Name $NewName -ExceptId $Target.Id
@@ -2427,6 +2441,18 @@ function Rename-ClaudeProfile {
     return $renamed
 }
 
+<#
+    .SYNOPSIS
+        Deletes a profile's folder, shortcuts, icons and settings.
+    .DESCRIPTION
+        Refuses Default, a running profile, and any path that is not one of the switcher's
+        own profile folders (ClaudeProfile-<id> under %LOCALAPPDATA%, or <id> under
+        ClaudeProfiles). Also removes the junction at the old place, the label, and the
+        ChosenColors, ProfileEnv, ProfileArgs and KeepRunning entries, then brings the
+        watchdog task in line. The automatic Colors entry is kept.
+    .PARAMETER Target
+        The profile object.
+#>
 function Remove-ClaudeProfile {
     param([Parameter(Mandatory)]$Target)
     if ($Target.IsDefault) { throw 'The Default profile cannot be deleted.' }
@@ -4400,6 +4426,13 @@ function Invoke-OpenFolder {
     }
 }
 
+<#
+    .SYNOPSIS
+        Deletes the selected profile from the window, after asking.
+    .DESCRIPTION
+        Does nothing for Default. A running profile is closed first. Errors are shown in a
+        message box.
+#>
 function Invoke-DeleteProfile {
     $p = Get-SelectedProfile
     if (-not $p -or $p.IsDefault) { return }
