@@ -912,6 +912,16 @@ function Get-RunningProfileMap {
 # Display names. A profile's folder name is its permanent id: Electron keeps absolute
 # paths inside its data, so renaming the folder could break the profile, and existing
 # shortcuts refer to profiles by folder name. Renaming only ever changes this label.
+
+<#
+    .SYNOPSIS
+        Reads the display names given to profiles.
+    .DESCRIPTION
+        The Labels setting maps a profile's id (its folder name, which never changes) to the
+        name shown for it.
+    .OUTPUTS
+        [hashtable] of profile id to label; empty when none are set.
+#>
 function Get-ProfileLabels {
     $map = @{}
     $raw = Get-Setting 'Labels'
@@ -919,6 +929,17 @@ function Get-ProfileLabels {
     return $map
 }
 
+<#
+    .SYNOPSIS
+        Sets or clears a profile's display name.
+    .DESCRIPTION
+        An empty label, or one exactly equal to the id (case-sensitive), removes the entry,
+        so the id is shown again.
+    .PARAMETER Id
+        The profile id.
+    .PARAMETER Label
+        The new display name; empty to clear it.
+#>
 function Set-ProfileLabel {
     param([Parameter(Mandatory)][string]$Id, [string]$Label)
     $map = Get-ProfileLabels
@@ -926,6 +947,18 @@ function Set-ProfileLabel {
     Set-Setting 'Labels' $map
 }
 
+<#
+    .SYNOPSIS
+        Estimates when Claude last used a profile folder.
+    .DESCRIPTION
+        Looks at the write times of Preferences, Local State, config.json, window-state.json
+        and Network\Cookies, which Electron and Claude rewrite while running.
+    .PARAMETER Path
+        The profile folder.
+    .OUTPUTS
+        [datetime] the newest of those times, or $null when none of the files exist (never
+        run).
+#>
 function Get-LastUsed {
     param([Parameter(Mandatory)][string]$Path)
     # A directory's own timestamp only moves when direct children are added or removed,
@@ -938,6 +971,20 @@ function Get-LastUsed {
     return ($stamps | Sort-Object -Descending | Select-Object -First 1)
 }
 
+<#
+    .SYNOPSIS
+        Lists every profile, Default first.
+    .DESCRIPTION
+        Other profiles come from the ClaudeProfile-* folders under %LOCALAPPDATA% and, from
+        the old layout, folders under ClaudeProfiles that are neither dot-folders nor
+        junctions. They follow Default sorted by id, each listed once.
+    .PARAMETER SkipStatus
+        Skip the WMI process lookup and the last-used scan, which is much faster. Pid and
+        LastUsed are then $null.
+    .OUTPUTS
+        A list of [pscustomobject] with Id, Name (label or id), Path, IsDefault, Pid and
+        LastUsed.
+#>
 function Get-ProfileList {
     param([switch]$SkipStatus)
     $running = $(if ($SkipStatus) { @{} } else { Get-RunningProfileMap })
@@ -969,6 +1016,16 @@ function Get-ProfileList {
     return $result
 }
 
+<#
+    .SYNOPSIS
+        Finds a profile by id, or failing that by display name.
+    .PARAMETER Name
+        An id or display name; compared with -eq, so case does not matter.
+    .PARAMETER SkipStatus
+        Passed on to Get-ProfileList.
+    .OUTPUTS
+        The profile object, or $null when nothing matches.
+#>
 function Resolve-ClaudeProfile {
     param([Parameter(Mandatory)][string]$Name, [switch]$SkipStatus)
     $all = Get-ProfileList -SkipStatus:$SkipStatus
