@@ -800,12 +800,35 @@ public static extern int AssocQueryString(int flags, int str, string assoc, stri
 # ----------------------------------------------------------------- profiles --
 
 # The junction left at a moved profile's old place (see Move-LegacyProfileFolder).
+
+<#
+    .SYNOPSIS
+        Tells whether a path is a reparse point, such as the junction left at a moved
+        profile's old place.
+    .PARAMETER Path
+        The path to check.
+    .OUTPUTS
+        [bool] $false also when the path does not exist.
+#>
 function Test-Junction {
     param([Parameter(Mandatory)][string]$Path)
     $i = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
     return [bool]($i -and ($i.Attributes -band [IO.FileAttributes]::ReparsePoint))
 }
 
+<#
+    .SYNOPSIS
+        Returns the data folder for a profile id.
+    .DESCRIPTION
+        Default maps to $script:DefaultProfilePath. Any other id maps to
+        %LOCALAPPDATA%\ClaudeProfile-<id>, except that the old ClaudeProfiles\<id> folder is
+        used while it exists, is not a junction, and the new place has no config.json (the
+        profile has not been moved yet). Nothing is created.
+    .PARAMETER Id
+        The profile id (its folder name), not its display name.
+    .OUTPUTS
+        [string] the folder path.
+#>
 function Get-ProfilePath {
     param([Parameter(Mandatory)][string]$Id)
     if ($Id -eq $script:DefaultName) { return $script:DefaultProfilePath }
@@ -2414,6 +2437,17 @@ function Copy-CodeSession {
 
 # ------------------------------------------------------------------- layout --
 
+<#
+    .SYNOPSIS
+        Moves profiles from %LOCALAPPDATA%\ClaudeProfiles\<id> to
+        %LOCALAPPDATA%\ClaudeProfile-<id>.
+    .DESCRIPTION
+        Runs at start-up. Dot-folders, junctions and running profiles are skipped. An
+        existing target is replaced only when it holds no files. After a move a junction is
+        left at the old place, and on the Store build the profile's part of the package's
+        LocalCache\Local moves along. Anything not moved is logged to switcher-error.log and
+        tried again on a later run.
+#>
 function Move-LegacyProfileFolder {
     # Profiles used to live in %LOCALAPPDATA%\ClaudeProfiles\<id>, where Cowork's VM never
     # starts (see Get-ProfilePath). Each moves to its new place once. Same volume, so the
@@ -2547,6 +2581,18 @@ function Test-SignInLink {
     return ($Link -match '^claude://(login/|claude\.ai/sso-callback(?:[/?#]|\z))')
 }
 
+<#
+    .SYNOPSIS
+        Returns where Claude actually writes a profile's files.
+    .DESCRIPTION
+        On the Store build, for a profile other than Default whose folder is under
+        %LOCALAPPDATA%, that is the redirected copy in the package's LocalCache\Local when
+        it has a config.json. Otherwise it is the profile's own path.
+    .PARAMETER Target
+        A profile object; its Path and IsDefault are used.
+    .OUTPUTS
+        [string] the folder path.
+#>
 function Get-ProfileDataPath {
     # Where Claude actually writes a profile's files. On the Store build, writes under
     # %LOCALAPPDATA% are redirected into the package's LocalCache (see Get-CodeSessionRoot).
