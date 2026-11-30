@@ -338,7 +338,7 @@ Names can be an account's label or its folder name.
 | `--quit Work` / `--restart Work` | Quit its Claude / quit it and open it again |
 | `--list` | Accounts and which are open |
 | `--rename Work Client` / `--delete Work` | Rename (folder and sign-in stay) / delete |
-| `--edit Work --color 2 --flags=--lang=en-GB --env K=V` | Change colour, flags or variables |
+| `--edit Work --name Client --color 2 --flags=--lang=en-GB --env K=V` | Change name, colour, flags or variables; `--clear-env` drops the variables |
 | `--chats Work` / `--transfer Work Personal --all` | List Claude Code chats / copy them to another account |
 | `--install-launchers` / `--remove-launchers` | Put each account in the app menu, or take them out |
 | `--route-sign-ins` / `--revert` / `--status` | Sign-in routing on, off, and its state |
