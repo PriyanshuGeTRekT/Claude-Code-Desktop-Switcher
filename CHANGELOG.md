@@ -6,6 +6,23 @@ Each version links to its GitHub release, which has the downloads and checksums.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-11-07
+
+### Added
+- **macOS**: a native menu bar switcher.
+- **Close and Restart** an account from the window, the tray, `-Close` and `-Restart`; <kbd>Ctrl</kbd>+<kbd>1</kbd>..<kbd>9</kbd> open accounts in list order.
+- **Edit...** (F2): name, badge colour, environment variables, launch flags and keep running in one dialog. Replaces Rename.
+- **Keep running** (#9): accounts closed by Claude's auto-update, a logoff or a restart reopen within two minutes.
+- `-ShortcutStyle hidden|plain` (#10) for antivirus products that delete the default launcher.
+- `-Doctor` / **Copy diagnostics**, `-Uninstall` / **Uninstall...**, and `-Version`.
+
+### Fixed
+- Close no longer reports success when Windows refuses to end Claude, and Restart no longer hands the launch back to the old copy.
+- The Edit dialog keeps list-form launch flags and no longer half-saves when a new name is refused.
+- Self-update compares the release with the version of the copy it would replace.
+
+[2.3.0]: https://github.com/PriyanshuGeTRekT/Claude-Code-Desktop-Switcher/releases/tag/v2.3.0
+
 ## [2.2.0] - 2026-11-02
 
 ### Added
