@@ -2004,6 +2004,9 @@ function Uninstall-Switcher {
             try { Remove-ClaudeProfile -Target $p; $done.Add("deleted the account '$($p.Name)' and its folder") }
             catch { $done.Add("kept '$($p.Name)': $($_.Exception.Message)") }
         }
+        # Deleting an account runs Sync-Watchdog, which makes the task again while another
+        # account (Default, say) is still marked to keep running. Take it away again.
+        try { Remove-Watchdog } catch { }
     }
     # The switcher's own folder holds the installed copy, which may be this very script.
     # Windows can delete a script that is running, but not a folder that is some process's
