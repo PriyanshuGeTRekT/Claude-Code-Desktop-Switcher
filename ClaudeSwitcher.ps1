@@ -1939,10 +1939,25 @@ function Invoke-Watchdog {
 }
 
 # The task's command: a headless console, this script, -Watch, like the shortcuts.
+
+<#
+    .SYNOPSIS
+        Returns the launcher command the watchdog task runs: this script with -Watch.
+    .OUTPUTS
+        The hashtable from Get-LauncherCommand.
+#>
 function Get-WatchdogCommand {
     return (Get-LauncherCommand -ScriptArgs '-Watch')
 }
 
+<#
+    .SYNOPSIS
+        Tells whether the watchdog scheduled task exists.
+    .DESCRIPTION
+        $false also when the ScheduledTasks module is not available.
+    .OUTPUTS
+        [bool]
+#>
 function Test-WatchdogInstalled {
     if (-not (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue)) { return $false }
     return [bool](Get-ScheduledTask -TaskName $script:WatchdogTaskName -ErrorAction SilentlyContinue)
@@ -1950,6 +1965,15 @@ function Test-WatchdogInstalled {
 
 # Per user, no admin rights: at logon and every two minutes, one copy at a time, on
 # battery too, and never longer than five minutes. -Force replaces an older definition.
+
+<#
+    .SYNOPSIS
+        Creates or replaces the per-user scheduled task that runs -Watch.
+    .DESCRIPTION
+        It runs at logon and every two minutes, as the current user without elevation, one
+        copy at a time, on battery too, for at most five minutes. Throws when the
+        ScheduledTasks module is missing.
+#>
 function Install-Watchdog {
     if (-not (Get-Command Register-ScheduledTask -ErrorAction SilentlyContinue)) {
         throw 'The ScheduledTasks module is missing, so the watchdog task cannot be created. It ships with Windows 8 and later.'
@@ -1967,11 +1991,21 @@ function Install-Watchdog {
     Register-ScheduledTask -TaskName $script:WatchdogTaskName -Action $action -Trigger @($logon, $every) -Settings $settings -Principal $principal -Force | Out-Null
 }
 
+<#
+    .SYNOPSIS
+        Deletes the watchdog scheduled task, if it exists.
+#>
 function Remove-Watchdog {
     if (Test-WatchdogInstalled) { Unregister-ScheduledTask -TaskName $script:WatchdogTaskName -Confirm:$false }
 }
 
 # The task exists exactly while some account is kept running.
+
+<#
+    .SYNOPSIS
+        Creates the watchdog task when some profile is kept running, and removes it when
+        none is.
+#>
 function Sync-Watchdog {
     if ((Get-KeptProfiles).Count) { Install-Watchdog } else { Remove-Watchdog }
 }
