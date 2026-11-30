@@ -3893,7 +3893,10 @@ if ($Status) {
     "Handler backup:   $backup"
     "Pending sign-in:  $(if ($p = Get-PendingSignIn) { $p } else { 'none' })"
     "Other links:      $(if ($o = Get-OtherLinkTarget) { "open in '$($o.Name)'" } else { 'open in Default' })"
-    $keptNames = @((Get-ProfileList -SkipStatus | Where-Object { (Get-KeptProfiles)[$_.Id] }).Name)
+    # Names collected one by one: .Name on an empty result is one $null, which @() counts,
+    # so 'none' was never printed.
+    $kept = Get-KeptProfiles
+    $keptNames = @(Get-ProfileList -SkipStatus | Where-Object { $kept[$_.Id] } | ForEach-Object { $_.Name })
     "Kept running:     $(if ($keptNames.Count) { $keptNames -join ', ' } else { 'none' }); watchdog task $(if (Test-WatchdogInstalled) { 'installed' } else { 'not installed' })"
     "Router log:       $($script:RouterLogPath)"
     ''
