@@ -14,6 +14,15 @@ export CLAUDE_SWITCHER_APP="$root/Fake Apps/Claude.app"
 export CLAUDE_SWITCHER_LAUNCHAGENTS_DIR="$root/LaunchAgents"
 P="$CLAUDE_SWITCHER_SUPPORT_DIR/ClaudeProfiles"
 agent="io.github.priyanshugetrekt.claude-profile-switcher.test"
+# However the run ends (a failed check, Ctrl-C), leave no stand-in Claude running, no
+# test agent loaded in launchd and no temporary folder behind.
+cleanup() {
+    pkill -f "Fake Apps/Claude.app/Contents/MacOS/Claude" 2>/dev/null
+    for a in watchdog login; do launchctl bootout "gui/$(id -u)/$agent.$a" 2>/dev/null; done
+    local tmp="${root%/switcher test}"
+    if [ -n "$tmp" ] && [ "$tmp" != "$root" ]; then rm -rf "$tmp"; fi
+}
+trap cleanup EXIT
 # Edits settings.json: python3 is on every GitHub macOS runner.
 setting() { python3 - "$P/settings.json" "$@" <<'PY'
 import json, sys, os
