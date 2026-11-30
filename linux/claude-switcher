@@ -619,18 +619,26 @@ class Launchers:
 
     @staticmethod
     def installed():
+        """True when the switcher's own app menu entry exists, which is how launchers count as
+        turned on."""
         return MAIN_DESKTOP.exists()
 
     @staticmethod
     def account_file(pid_):
+        """The .desktop file that holds one account's app menu entry."""
         return APPS_DIR / ("claude-profile-%s.desktop" % slug(pid_))
 
     @staticmethod
     def icon_name(pid_):
+        """The icon name of one account's badge, as its .desktop file refers to it."""
         return "claude-profile-" + slug(pid_)
 
     @staticmethod
     def write_all():
+        """Writes the switcher's icon, each extra account's badge icon and .desktop file, and the
+        switcher's own entry with an Open action per account (Default included) plus Add Account.
+        Then deletes the .desktop files of accounts that are gone and refreshes the desktop
+        database when it can."""
         APPS_DIR.mkdir(parents=True, exist_ok=True)
         ICONS_DIR.mkdir(parents=True, exist_ok=True)
         (ICONS_DIR / "claude-profile-switcher.svg").write_text(APP_ICON_SVG, encoding="utf-8")
@@ -672,11 +680,13 @@ class Launchers:
 
     @staticmethod
     def update_caches():
+        """Runs update-desktop-database on the applications folder when it is installed."""
         if shutil.which("update-desktop-database"):
             subprocess.run(["update-desktop-database", str(APPS_DIR)], capture_output=True)
 
     @staticmethod
     def refresh():
+        """Rewrites the launchers when they are turned on, ignoring file errors."""
         if Launchers.installed():
             try:
                 Launchers.write_all()
@@ -685,6 +695,7 @@ class Launchers:
 
     @staticmethod
     def remove_one(pid_):
+        """Deletes one account's .desktop file and badge icon, then rewrites the rest."""
         for f in (Launchers.account_file(pid_), ICONS_DIR / (Launchers.icon_name(pid_) + ".svg")):
             if f.exists():
                 f.unlink()
@@ -692,6 +703,8 @@ class Launchers:
 
     @staticmethod
     def remove_all():
+        """Deletes every claude-profile-* .desktop and icon file the switcher made, except the
+        sign-in router's entry, and returns how many went."""
         removed = 0
         for f in list(APPS_DIR.glob("claude-profile-*.desktop")) + list(ICONS_DIR.glob("claude-profile-*.svg")):
             if f.name != ROUTER_DESKTOP.name:
