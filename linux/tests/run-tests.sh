@@ -91,6 +91,7 @@ check "--edit saves the colour" '[ "$(setting ChosenColors "Account 2")" = 3 ]'
 check "--edit saves the flags" 'setting ProfileArgs "Account 2" | grep -qF -- "--x-one --x-two"'
 check "--edit adds the variable and keeps the others" 'setting ProfileEnv "Account 2" | grep -qF "\"EXTRA\": \"1\"" && setting ProfileEnv "Account 2" | grep -qF "peer-2"'
 check "--edit refuses a taken name and saves nothing" '! sw --edit "Account 2" --name Default --color 5 >/dev/null && grep -q "\"Account 2\": 3" "$P/settings.json"'
+check "--edit --clear-env removes the variables" 'sw --edit "Account 2" --clear-env >/dev/null && [ "$(setting ProfileEnv "Account 2")" = null ]'
 
 echo "== rename, quit, delete"
 out="$(sw --rename "Account 2" Work)"
