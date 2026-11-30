@@ -36,6 +36,7 @@ enum Loc {
     static var settingsFile: URL { profileRoot.appendingPathComponent("settings.json") }
     /// Where Claude keeps the original account. Never touched.
     static var defaultData: URL { support.appendingPathComponent("Claude", isDirectory: true) }
+    /// The folder an extra account with this id keeps its data in, under ClaudeProfiles.
     static func profileDir(_ id: String) -> URL { profileRoot.appendingPathComponent(id, isDirectory: true) }
 }
 
@@ -85,6 +86,9 @@ enum Settings {
 enum ClaudeApp {
     static let bundleID = "com.anthropic.claudefordesktop"
 
+    /// Where Claude.app is: CLAUDE_SWITCHER_APP if set, then the remembered ClaudePath if it still
+    /// exists, then Launch Services by bundle id, then /Applications and ~/Applications. nil when
+    /// none of these finds it.
     static func find() -> URL? {
         let fm = FileManager.default
         if let o = ProcessInfo.processInfo.environment["CLAUDE_SWITCHER_APP"], !o.isEmpty {
@@ -100,6 +104,7 @@ enum ClaudeApp {
         return nil
     }
 
+    /// Like `find()`, but throws with install advice when Claude.app is missing.
     static func require() throws -> URL {
         if let u = find() { return u }
         throw SwitcherError("Could not find Claude.app. Install the Claude desktop app, or point at it once with --claude-path /path/to/Claude.app.")
@@ -111,6 +116,7 @@ enum ClaudeApp {
         return app.appendingPathComponent("Contents/MacOS", isDirectory: true).appendingPathComponent(name).path
     }
 
+    /// The bundle's CFBundleShortVersionString, or "unknown".
     static func version(of app: URL) -> String {
         (Bundle(url: app)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "unknown"
     }
