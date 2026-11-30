@@ -637,18 +637,23 @@ struct Chat {
     placing that file in the other profile's store, under the account it is signed in to.
 */
 enum Chats {
+    /// The account's claude-code-sessions folder.
     static func root(_ p: Profile) -> URL { p.dataDir.appendingPathComponent("claude-code-sessions", isDirectory: true) }
 
+    /// The folders directly inside `url`; empty when it cannot be read.
     static func subdirs(_ url: URL) -> [URL] {
         ((try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey])) ?? [])
             .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
     }
 
+    /// The value of the first of `keys` that holds a non-blank string, trimmed; nil otherwise.
     static func first(_ obj: [String: Any]?, _ keys: [String]) -> String? {
         for k in keys { if let v = obj?[k] as? String, !v.trimmingCharacters(in: .whitespaces).isEmpty { return v.trimmingCharacters(in: .whitespaces) } }
         return nil
     }
 
+    /// Every chat in the account, newest first. A chat found under more than one account folder is
+    /// listed once, by its newest copy.
     static func list(_ p: Profile) -> [Chat] {
         var found: [String: Chat] = [:]
         for account in subdirs(root(p)) {
@@ -696,6 +701,7 @@ enum Chats {
         return true
     }
 
+    /// The message shown when an account has no chat folder to copy into yet.
     static func noStoreMessage(_ p: Profile) -> String {
         "'\(p.name)' has not used Claude Code yet, so there is nowhere to put the chats. Open it, sign in, visit the Code tab once, then try again."
     }
