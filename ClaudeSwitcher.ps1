@@ -3242,6 +3242,17 @@ function Get-ProfileDataPath {
     return $Target.Path
 }
 
+<#
+    .SYNOPSIS
+        Tells from a profile's config.json whether it is signed in.
+    .DESCRIPTION
+        Uses windowSizeWasSignedIn when present, otherwise whether oauth:tokenCacheV2 is
+        longer than 100 characters. Only the key and the value's length are looked at.
+    .PARAMETER Path
+        The profile's data folder (see Get-ProfileDataPath).
+    .OUTPUTS
+        $true or $false; $null when there is no config.json or it cannot be read.
+#>
 function Test-ProfileSignedIn {
     # $true or $false, or $null when there is no config.json to read yet. Observed on a
     # real install: signing out flips windowSizeWasSignedIn to false and shrinks
@@ -3259,6 +3270,16 @@ function Test-ProfileSignedIn {
     } catch { return $null }
 }
 
+<#
+    .SYNOPSIS
+        Records that a profile is expecting the next sign-in.
+    .DESCRIPTION
+        Writes pending-sign-in.json with the profile id and an expiry time.
+    .PARAMETER Id
+        The profile id.
+    .PARAMETER Minutes
+        How long the marker stays valid. Default 15.
+#>
 function Set-PendingSignIn {
     param([Parameter(Mandatory)][string]$Id, [int]$Minutes = 15)
     New-Item -ItemType Directory -Force -Path (Split-Path $script:PendingSignInPath -Parent) | Out-Null
@@ -3266,8 +3287,20 @@ function Set-PendingSignIn {
         ConvertTo-Json | Set-Content -LiteralPath $script:PendingSignInPath -Encoding UTF8
 }
 
+<#
+    .SYNOPSIS
+        Deletes the pending sign-in marker, if there is one.
+#>
 function Clear-PendingSignIn { Remove-Item -LiteralPath $script:PendingSignInPath -Force -ErrorAction SilentlyContinue }
 
+<#
+    .SYNOPSIS
+        Returns the profile waiting for a sign-in, while its marker has not expired.
+    .DESCRIPTION
+        An expired or unreadable marker is deleted.
+    .OUTPUTS
+        [string] the profile id, or $null.
+#>
 function Get-PendingSignIn {
     if (-not (Test-Path -LiteralPath $script:PendingSignInPath)) { return $null }
     try {
@@ -3278,6 +3311,22 @@ function Get-PendingSignIn {
 }
 
 # Returns the profile a sign-in link belongs to and why, or $null to leave it to Default.
+
+<#
+    .SYNOPSIS
+        Chooses the profile a sign-in link should go to.
+    .DESCRIPTION
+        In order: the pending profile, the only open profile that is signed out, then the
+        open profile whose window was in front most recently. Default is never chosen here.
+    .PARAMETER Profiles
+        Profile objects with Id, IsDefault, Pid and SignedIn.
+    .PARAMETER PendingId
+        From Get-PendingSignIn.
+    .PARAMETER FrontmostPid
+        From Get-FrontmostPid; 0 for none.
+    .OUTPUTS
+        [pscustomobject] with Target and Reason, or $null to leave the link to Default.
+#>
 function Select-SignInTarget {
     param([object[]]$Profiles, [string]$PendingId, [int]$FrontmostPid)
     if ($PendingId) {
@@ -3294,6 +3343,17 @@ function Select-SignInTarget {
     return $null
 }
 
+<#
+    .SYNOPSIS
+        Finds which of the given processes owns the top-most visible window.
+    .DESCRIPTION
+        Walks top-level windows front to back (at most 10000) and stops at the first
+        visible, unowned window with a title that belongs to one of the processes.
+    .PARAMETER ProcessIds
+        The processes to look for.
+    .OUTPUTS
+        [int] the process id, or 0 when none has such a window.
+#>
 function Get-FrontmostPid {
     # Top-level windows are enumerated front to back, so the first visible, unowned, titled
     # one belonging to these processes is the one used most recently. The browser is in
