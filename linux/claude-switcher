@@ -196,6 +196,8 @@ def claude_version(app):
 
 class Profile:
     def __init__(self, pid_, name, data_dir, pid=None):
+        """An account: its id (the folder name), display name, data folder, and the pid of its
+        running main Claude process, if any."""
         self.id = pid_
         self.name = name
         self.data_dir = Path(data_dir)
@@ -203,6 +205,7 @@ class Profile:
 
     @property
     def is_default(self):
+        """True for the original account, whose data stays in Claude's own folder."""
         return self.id == DEFAULT_ID
 
     @property
@@ -213,15 +216,21 @@ class Profile:
 
 
 def slug(text):
+    """Lower-case letters, digits and dashes for file and window-class names; 'account' when nothing
+    is left."""
     s = re.sub(r"[^A-Za-z0-9]+", "-", text).strip("-").lower()
     return s or "account"
 
 
 def profile_dir(pid_):
+    """The data folder for an account id: Claude's own folder for Default, otherwise one under
+    ClaudeProfiles."""
     return DEFAULT_DATA if pid_ == DEFAULT_ID else PROFILE_ROOT / pid_
 
 
 def profile_ids():
+    """Default first, then every folder in ClaudeProfiles not starting with a dot, in natural order
+    (Account 2 before Account 10)."""
     ids = [DEFAULT_ID]
     try:
         dirs = [p.name for p in PROFILE_ROOT.iterdir() if p.is_dir() and not p.name.startswith(".")]
@@ -232,6 +241,8 @@ def profile_ids():
 
 
 def list_profiles(status=True):
+    """Every account with its label from settings.json; with status, also the pid of each one that
+    is open."""
     labels = {k: v for k, v in Settings.map("Labels").items() if isinstance(v, str)}
     ids = profile_ids()
     running = running_map(ids) if status else {}
