@@ -274,8 +274,9 @@ quick actions when you right-click the switcher in the dock.
   each sign-in to the account waiting for it.
 - Your original account is Claude's own `~/.config/Claude`. Extra accounts live in
   `~/.config/ClaudeProfiles/<name>`, with the same `settings.json` keys as everywhere else.
-- The window needs GTK 3 for Python (`python3-gi`), which Ubuntu and Debian desktops include.
-  Everything also works from the command line.
+- The window needs GTK 3 for Python with cairo (`python3-gi`, `python3-gi-cairo`), which the
+  .deb pulls in and Ubuntu and Debian desktops usually include. Everything also works from the
+  command line.
 
 Claude for Linux is a beta from Anthropic. The switcher is tested on every change on Ubuntu
 against a stand-in Claude that behaves like Electron, but not yet against the real beta.
