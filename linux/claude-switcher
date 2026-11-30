@@ -146,6 +146,9 @@ PROCESS_NAMES = {"claude-desktop", "claude-desktop-unofficial", "Claude", "claud
 
 
 def find_claude():
+    """Path to the Claude executable, or None. CLAUDE_SWITCHER_APP wins when set (None if it is not
+    executable); otherwise the remembered ClaudePath, then the known command names on PATH, then
+    the usual install paths."""
     override = os.environ.get("CLAUDE_SWITCHER_APP", "")
     if override:
         return override if os.access(override, os.X_OK) else None
@@ -163,6 +166,7 @@ def find_claude():
 
 
 def require_claude():
+    """Like find_claude, but raises SwitcherError with install advice when Claude is missing."""
     app = find_claude()
     if not app:
         raise SwitcherError(
@@ -172,6 +176,8 @@ def require_claude():
 
 
 def claude_version(app):
+    """The installed claude-desktop (or claude-desktop-unofficial) package version as dpkg-query or
+    rpm reports it, else 'unknown version'. It asks the package manager; app itself is not read."""
     for cmd in (["dpkg-query", "-W", "-f=${Version}", "claude-desktop"],
                 ["dpkg-query", "-W", "-f=${Version}", "claude-desktop-unofficial"],
                 ["rpm", "-q", "--qf", "%{VERSION}", "claude-desktop"]):
