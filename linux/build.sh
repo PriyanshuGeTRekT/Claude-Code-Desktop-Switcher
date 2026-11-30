@@ -6,6 +6,9 @@
 #   ClaudeProfileSwitcher-linux.tar.gz            the program and install.sh, for any distribution
 # Usage: linux/build.sh [OUT]
 set -euo pipefail
+# The .deb and the tarball keep the modes files get here; a umask of 002 (the default for
+# many desktop users) would ship group-writable folders and files.
+umask 022
 here="$(cd "$(dirname "$0")" && pwd)"
 out="${1:-dist}"
 mkdir -p "$out"
