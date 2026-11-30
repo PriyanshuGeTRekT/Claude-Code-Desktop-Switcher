@@ -459,7 +459,13 @@ enum Agents {
         try data.write(to: plistURL(label), options: .atomic)
         guard load else { return }
         launchctl(["bootout", "gui/\(getuid())/\(label)"])   // an older definition, if any
-        let status = launchctl(["bootstrap", "gui/\(getuid())", plistURL(label).path])
+        var status = launchctl(["bootstrap", "gui/\(getuid())", plistURL(label).path])
+        // bootout can return before launchd lets go of the old job, and bootstrap then fails
+        // for a moment (status 5, I/O error), so try again briefly before giving up.
+        for _ in 0..<10 where status != 0 {
+            Thread.sleep(forTimeInterval: 0.3)
+            status = launchctl(["bootstrap", "gui/\(getuid())", plistURL(label).path])
+        }
         if status != 0 { throw SwitcherError("launchctl could not load \(label) (status \(status)). Its file is \(plistURL(label).path).") }
     }
 
