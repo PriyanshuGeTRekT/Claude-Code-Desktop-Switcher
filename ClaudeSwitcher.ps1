@@ -1283,7 +1283,8 @@ function Get-ProfileIconPath {
 
     Windows reads a group's icon once per identity and never again. The badge letter is
     therefore part of the identity: a rename that changes the letter moves the window to a
-    new identity, which brings the new icon with it. A profile's colour never changes.
+    new identity, which brings the new icon with it. So is a colour picked in Edit, for the
+    same reason (Get-ProfileColorSuffix); the automatically assigned colour never changes.
 
     Original idea and window identity code by Sukarth (Sukarth/Claude-Code-Desktop-Switcher).
 #>
