@@ -718,11 +718,14 @@ class Launchers:
 
 class Chat:
     def __init__(self, file, account, org, title, folder, updated):
+        """One Claude Code chat: its JSON file, the account and organisation folder names it sits
+        under, its title, the name of its working folder, and its modification time."""
         self.file, self.account, self.org = file, account, org
         self.title, self.folder, self.updated = title, folder, updated
 
     @property
     def id(self):
+        """The chat's id: its file name without local_ and .json."""
         return self.file.stem[len("local_"):]
 
 
@@ -733,6 +736,7 @@ class Chats:
 
     @staticmethod
     def _subdirs(p):
+        """The folders directly inside p, or [] when it cannot be read."""
         try:
             return [d for d in p.iterdir() if d.is_dir()]
         except OSError:
@@ -740,10 +744,13 @@ class Chats:
 
     @staticmethod
     def root(profile):
+        """The account's claude-code-sessions folder."""
         return profile.data_dir / "claude-code-sessions"
 
     @staticmethod
     def _first(obj, keys):
+        """The value of the first of keys that holds a non-blank string in obj, stripped; None
+        otherwise."""
         for k in keys:
             v = obj.get(k) if isinstance(obj, dict) else None
             if isinstance(v, str) and v.strip():
@@ -752,6 +759,8 @@ class Chats:
 
     @staticmethod
     def list(profile):
+        """Every chat in the account, newest first. A chat found under more than one account folder
+        is listed once, by its newest copy."""
         found = {}
         for account in Chats._subdirs(Chats.root(profile)):
             for org in Chats._subdirs(account):
@@ -772,6 +781,8 @@ class Chats:
 
     @staticmethod
     def store(profile):
+        """The organisation folder modified most recently, where copied chats go; None when there is
+        none yet."""
         orgs = [o for a in Chats._subdirs(Chats.root(profile)) for o in Chats._subdirs(a)]
         return max(orgs, key=lambda o: o.stat().st_mtime) if orgs else None
 
@@ -789,6 +800,7 @@ class Chats:
 
     @staticmethod
     def no_store_message(p):
+        """The message shown when an account has no chat folder to copy into yet."""
         return ("'%s' has not used Claude Code yet, so there is nowhere to put the chats. Open it, sign in, "
                 "visit the Code tab once, then try again." % p.name)
 
