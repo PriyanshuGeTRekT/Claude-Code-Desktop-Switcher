@@ -244,6 +244,7 @@ fi
 echo "== open at login, doctor, uninstall"
 sw --open-at-login on >/dev/null
 check "--open-at-login on writes the login agent" '[ -f "$CLAUDE_SWITCHER_LAUNCHAGENTS_DIR/$agent.login.plist" ]'
+check "--open-at-login refuses anything but on or off, and leaves it on" '! sw --open-at-login yes >/dev/null && [ -f "$CLAUDE_SWITCHER_LAUNCHAGENTS_DIR/$agent.login.plist" ]'
 out="$(sw --doctor)"
 echo "$out" | sed "s/^/      /"
 check "--doctor names the version, Claude and the accounts" 'echo "$out" | grep -q "Claude Profile Switcher" && echo "$out" | grep -q "Claude: 9.9.9" && echo "$out" | grep -q "Alpha"'

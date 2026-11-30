@@ -2069,7 +2069,8 @@ func runCommandLine(_ args: [String]) throws -> Bool {
     }
     if let mode = value(after: "--open-at-login", in: args) {
         if mode == "on" { try Agents.install(Agents.loginLabel, arguments: ["--in-background"], interval: nil, load: false); print("The switcher opens when you log in.") }
-        else { Agents.remove(Agents.loginLabel); print("The switcher no longer opens at login.") }
+        else if mode == "off" { Agents.remove(Agents.loginLabel); print("The switcher no longer opens at login.") }
+        else { throw SwitcherError("Usage: --open-at-login on|off") }
         return true
     }
     if let name = value(after: "--chats", in: args) {
