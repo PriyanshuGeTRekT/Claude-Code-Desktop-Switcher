@@ -256,6 +256,9 @@ def validate_name(raw, except_id):
         return "Name is too long (40 characters max)."
     if name.startswith(".") or "/" in name or ":" in name or "\0" in name:
         return "Name cannot start with a dot or contain / or :."
+    if any(ord(c) < 32 or ord(c) == 127 for c in name):
+        # A line break would end the Name= line of its .desktop launcher and start another.
+        return "Name cannot contain line breaks or other control characters."
     for p in list_profiles(False):
         if p.id != except_id and (p.id == name or p.name == name):
             return "A profile named '%s' already exists." % name
