@@ -133,8 +133,11 @@ struct Profile {
 }
 
 enum Profiles {
+    /// The display names saved under Labels in settings.json, by account id.
     static func labels() -> [String: String] { Settings.map("Labels").compactMapValues { $0 as? String } }
 
+    /// Default first, then each folder in ClaudeProfiles not starting with a dot, sorted the way
+    /// Finder sorts names.
     static func ids() -> [String] {
         var ids = [defaultID]
         let items = (try? FileManager.default.contentsOfDirectory(at: Loc.profileRoot, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
@@ -145,8 +148,10 @@ enum Profiles {
         return ids
     }
 
+    /// Claude's own folder for Default, otherwise the account's folder under ClaudeProfiles.
     static func dataDir(_ id: String) -> URL { id == defaultID ? Loc.defaultData : Loc.profileDir(id) }
 
+    /// Every account with its label; when `status` is set, also the pid of each one that is open.
     static func list(status: Bool = true) -> [Profile] {
         let labels = self.labels()
         let ids = self.ids()
@@ -162,12 +167,16 @@ enum Profiles {
             ?? all.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
     }
 
+    /// Like `resolve`, but throws, listing the known names, when nothing matches.
     static func resolveOrThrow(_ name: String) throws -> Profile {
         if let p = resolve(name) { return p }
         let known = list(status: false).map { $0.name }.joined(separator: ", ")
         throw SwitcherError("There is no Claude profile called '\(name)'. Profiles: \(known)")
     }
 
+    /// Why `raw` cannot be used as an account name, or nil when it can. `except` is the account
+    /// being renamed, whose own id and name do not count as taken; nil means a new account, which
+    /// also needs its folder name to be free.
     static func validate(name raw: String, except: String?) -> String? {
         let name = raw.trimmingCharacters(in: .whitespaces)
         if name.isEmpty { return "Name cannot be empty." }
