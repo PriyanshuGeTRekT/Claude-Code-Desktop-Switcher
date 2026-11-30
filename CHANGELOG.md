@@ -6,6 +6,18 @@ Each version links to its GitHub release, which has the downloads and checksums.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-11-02
+
+### Added
+- **Environment variables per account** (#11) with `ProfileEnv` in `settings.json`.
+- **Launch flags per account** (#8) with `ProfileArgs`, used by every launch path.
+- `-OpenLink <url> -Account <name>` opens one `claude://` link in a chosen account; `-OpenLinksIn <name>` remembers an account for every non-sign-in link (#8).
+
+### Fixed
+- Under PowerShell 7, a variable set for one account's launch was left behind, empty, in the switcher's process.
+
+[2.2.0]: https://github.com/PriyanshuGeTRekT/Claude-Code-Desktop-Switcher/releases/tag/v2.2.0
+
 ## [2.1.0] - 2026-10-18
 
 ### Added
