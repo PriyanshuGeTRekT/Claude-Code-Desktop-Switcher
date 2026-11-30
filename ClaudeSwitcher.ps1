@@ -3419,17 +3419,45 @@ function Wait-LaunchedIdentity {
     } catch { }
 }
 
+<#
+    .SYNOPSIS
+        Returns the registry command line that runs this script with -HandleLink "%1".
+    .DESCRIPTION
+        Built from the same launcher as the shortcuts.
+    .OUTPUTS
+        [string] the quoted executable followed by its arguments.
+#>
 function Get-RouterCommand {
     # Same launcher as the shortcuts.
     $cmd = Get-LauncherCommand -ScriptArgs '-HandleLink "%1"'
     return "`"$($cmd.Execute)`" $($cmd.Argument)"
 }
 
+<#
+    .SYNOPSIS
+        Reads a registry key's default value.
+    .PARAMETER Key
+        A PowerShell registry path, such as HKCU:\Software\Classes\claude.
+    .OUTPUTS
+        [string] the value; empty when the key or value is missing.
+#>
 function Get-RegistryDefault {
     param([Parameter(Mandatory)][string]$Key)
     return [string](Get-ItemProperty -LiteralPath $Key -ErrorAction SilentlyContinue).'(default)'
 }
 
+<#
+    .SYNOPSIS
+        Sets one registry value, creating the key only when it is missing.
+    .DESCRIPTION
+        An existing key is never recreated, so its other values and subkeys survive.
+    .PARAMETER Key
+        A PowerShell registry path.
+    .PARAMETER Name
+        The value name; '(default)' for the default value.
+    .PARAMETER Value
+        The string to store.
+#>
 function Set-RegistryValue {
     # Creates the key only when missing: New-Item -Force on an existing registry key
     # replaces it, and that would wipe whatever else lives there.
@@ -3438,6 +3466,13 @@ function Set-RegistryValue {
     Set-ItemProperty -LiteralPath $Key -Name $Name -Value $Value
 }
 
+<#
+    .SYNOPSIS
+        Returns the registry paths sign-in routing uses.
+    .OUTPUTS
+        [pscustomobject] with Scheme, SchemeCommand, ProgId, ProgIdCommand, Capability,
+        AppList and CapabilityRef (the capability path relative to HKCU).
+#>
 function Get-RouterRegistryPath {
     $reg = $script:RouterRegistry
     return [pscustomobject]@{
@@ -3452,6 +3487,16 @@ function Get-RouterRegistryPath {
     }
 }
 
+<#
+    .SYNOPSIS
+        Tells whether both claude:// commands, the scheme's and the router ProgID's, run the
+        current copy of this script.
+    .DESCRIPTION
+        Becomes false when Claude rewrites its key on start, or after -Install moves the
+        script.
+    .OUTPUTS
+        [bool]
+#>
 function Test-RouterRegistered {
     # Both entries, pointing at the current copy of this script. Claude rewrites the first
     # on every start; -Install moves the script. Either makes this false.
