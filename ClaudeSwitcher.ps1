@@ -3389,6 +3389,18 @@ function Get-FrontmostPid {
     return 0
 }
 
+<#
+    .SYNOPSIS
+        Starts Claude with a claude:// link, in a given profile or in Default.
+    .DESCRIPTION
+        If the profile is already open, Electron hands the link to its window. The link must
+        already have passed Test-SafeLink. The started process is kept in
+        $script:LaunchedProcess.
+    .PARAMETER Link
+        The link to open.
+    .PARAMETER Target
+        A profile object; $null or Default uses Claude's own folder.
+#>
 function Start-ClaudeWithLink {
     # Only ever called with a link Test-SafeLink accepted, because it is embedded in a
     # command line. If the profile is already open, Electron's single instance lock hands
@@ -3403,6 +3415,16 @@ function Start-ClaudeWithLink {
 
 # Where a claude:// link that is not a sign-in goes while routing is on: the account the
 # OpenLinksIn setting names, or Default ($null) when it is unset or no longer exists.
+
+<#
+    .SYNOPSIS
+        Returns the profile that claude:// links other than sign-ins open in.
+    .DESCRIPTION
+        Read from the OpenLinksIn setting.
+    .OUTPUTS
+        A profile object, or $null for Default (unset, set to Default, or naming a profile
+        that no longer exists).
+#>
 function Get-OtherLinkTarget {
     $id = [string](Get-Setting 'OpenLinksIn')
     if (-not $id -or $id -eq $script:DefaultName) { return $null }
@@ -3781,6 +3803,19 @@ function Show-RouterPickHint {
     Open-RouterDefaultAppsPage
 }
 
+<#
+    .SYNOPSIS
+        Handles one claude:// link from Windows (-HandleLink).
+    .DESCRIPTION
+        A link that fails Test-SafeLink is refused. With routing off the link goes to
+        Default. Other links than sign-ins go to the OpenLinksIn profile, or Default. A
+        sign-in goes to the profile Select-SignInTarget picks, or Default, and the pending
+        marker is cleared. When anything fails the link goes to Default. After a sign-in, or
+        a link opened in the OpenLinksIn profile, it waits 4 seconds and takes the claude://
+        handler back if Claude has replaced it.
+    .PARAMETER Link
+        The link as Windows passed it; untrusted.
+#>
 function Invoke-SignInRouter {
     # Not Mandatory: an empty link must reach Test-SafeLink and be refused quietly, not
     # stop at parameter binding with an error dialog.
