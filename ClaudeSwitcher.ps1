@@ -3519,6 +3519,16 @@ function Test-RouterRegistered {
     return ((Get-RegistryDefault $keys.SchemeCommand) -eq $want -and (Get-RegistryDefault $keys.ProgIdCommand) -eq $want)
 }
 
+<#
+    .SYNOPSIS
+        Makes this script the handler for claude:// links for the current user.
+    .DESCRIPTION
+        The first time, Claude's own command and the claude key's default and URL Protocol
+        values are saved to claude-handler-backup.json (a -HandleLink command is never
+        saved). Then HKCU\Software\Classes\claude is pointed at the router command, and the
+        ClaudeProfileRouter.claude ProgID is registered with capabilities under
+        RegisteredApplications, so it can be picked in Settings > Default apps.
+#>
 function Register-SignInRouter {
     $keys = Get-RouterRegistryPath
     $cmd  = Get-RouterCommand
@@ -3556,6 +3566,15 @@ function Register-SignInRouter {
     Set-RegistryValue $keys.AppList $script:RouterAppName $keys.CapabilityRef
 }
 
+<#
+    .SYNOPSIS
+        Asks the shell which ProgID really handles claude:// links.
+    .DESCRIPTION
+        Uses AssocQueryString, which knows whether the user's choice is valid, instead of
+        reading UserChoice.
+    .OUTPUTS
+        [string] the ProgID, or $null when the query fails.
+#>
 function Get-LinkHandlerProgId {
     # The ProgID Windows will really use for claude:// links. Asked of the shell rather than
     # read from UserChoice: Windows ignores a choice whose protecting hash does not verify,
@@ -3568,6 +3587,15 @@ function Get-LinkHandlerProgId {
     return $result.ToString()
 }
 
+<#
+    .SYNOPSIS
+        Tells whether claude:// links actually reach the router.
+    .DESCRIPTION
+        True when the shell names the router ProgID, or, on the installer build with no
+        other handler chosen, when the Classes key points at the router.
+    .OUTPUTS
+        [bool]
+#>
 function Test-RouterChosen {
     # Whether claude:// links reach the router at all.
     $progId = Get-LinkHandlerProgId
@@ -3580,6 +3608,18 @@ function Test-RouterChosen {
     return $false
 }
 
+<#
+    .SYNOPSIS
+        Undoes Register-SignInRouter and puts Claude's handler back.
+    .DESCRIPTION
+        Restores the saved command, or removes the -HandleLink command (the whole key when
+        the backup says the switcher created it), restores the key's own two values from the
+        backup and deletes the backup. While the router is still the user's choice in
+        Settings > Default apps its ProgID and capabilities are kept, because removing them
+        would leave claude:// with no handler; otherwise they are removed too.
+    .OUTPUTS
+        A list of strings, one per thing done.
+#>
 function Unregister-SignInRouter {
     # Returns one line per thing done, for -Revert and the tray to report.
     $keys = Get-RouterRegistryPath
