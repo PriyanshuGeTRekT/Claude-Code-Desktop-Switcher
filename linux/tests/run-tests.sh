@@ -208,6 +208,7 @@ out="$(sw --doctor)"
 echo "$out" | sed "s/^/      /"
 check "--doctor names the version, the accounts and routing" 'echo "$out" | grep -q "Claude Profile Switcher .* (Linux)" && echo "$out" | grep -q "Alpha" && echo "$out" | grep -q "routing:  on"'
 check "--doctor leaves out the user name" '! echo "$out" | grep -qiw "$(id -un)"'
+check "... but not from inside other words" 'USER=switch sw --doctor | grep -q "^Claude Profile Switcher "'
 out="$(sw --uninstall)"
 check "--uninstall gives links back and removes the launchers" 'grep -q "^x-scheme-handler/claude=claude-desktop.desktop$" "$XDG_CONFIG_HOME/mimeapps.list" && ! ls "$APPS"/claude-profile-* >/dev/null 2>&1'
 check "... and keeps the accounts" '[ -d "$P/Alpha" ] && [ -f "$P/settings.json" ] && echo "$out" | grep -q "remove-profiles"'
