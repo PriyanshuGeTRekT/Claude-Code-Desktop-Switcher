@@ -2488,6 +2488,14 @@ function Remove-ClaudeProfile {
         throw "Close the '$($Target.Name)' window before deleting it."
     }
     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+    # The Store build can keep part of a profile in the package's LocalCache, its sign-in
+    # included (see Get-ProfileDataPath). Left there, the next account given this name, which
+    # Add account reuses, would find it again.
+    $localPrefix = $env:LOCALAPPDATA.TrimEnd('\') + '\'
+    if ($script:ClaudeApp.Kind -eq 'Msix' -and $path.StartsWith($localPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        $redirected = Join-Path (Join-Path (Get-PackageCachePath) 'Local') $path.Substring($localPrefix.Length)
+        if (Test-Path -LiteralPath $redirected) { Remove-Item -LiteralPath $redirected -Recurse -Force }
+    }
     # Takes the junction at the old place with it (Directory.Delete leaves its target alone).
     $link = Join-Path $script:ProfileRoot $Target.Id
     if (Test-Junction $link) { [IO.Directory]::Delete($link, $false) }
