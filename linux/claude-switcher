@@ -1005,6 +1005,7 @@ class Router:
     # The handler itself, in mimeapps.list.
     @staticmethod
     def _read_mimeapps():
+        """The lines of the user's mimeapps.list, or [] when it cannot be read."""
         try:
             return MIMEAPPS.read_text(encoding="utf-8").splitlines()
         except OSError:
@@ -1012,6 +1013,8 @@ class Router:
 
     @staticmethod
     def handler():
+        """The .desktop file that opens claude:// links: from [Default Applications] in the user's
+        mimeapps.list, else what xdg-mime reports; None when neither names one."""
         section = None
         for line in Router._read_mimeapps():
             s = line.strip()
@@ -1061,10 +1064,13 @@ class Router:
 
     @staticmethod
     def is_ours():
+        """True when the switcher's router entry is the claude:// handler."""
         return Router.handler() == ROUTER_DESKTOP.name
 
     @staticmethod
     def write_router_desktop():
+        """Writes the hidden .desktop entry that opens claude:// links with the switcher's
+        --handle-link."""
         APPS_DIR.mkdir(parents=True, exist_ok=True)
         ROUTER_DESKTOP.write_text("\n".join([
             "[Desktop Entry]", "Type=Application", "Name=Claude Profile Router",
@@ -1075,6 +1081,8 @@ class Router:
 
     @staticmethod
     def enable():
+        """Turns routing on: saves the current claude:// handler when it is someone else's, writes
+        the router entry, and makes it the handler."""
         previous = Router.handler()
         if previous and previous != ROUTER_DESKTOP.name:
             STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -1085,6 +1093,9 @@ class Router:
 
     @staticmethod
     def disable():
+        """Turns routing off and forgets any waiting sign-in. If the router still holds claude://
+        links, they go back to the handler saved when routing was turned on (or to none); then
+        the router entry and that saved name are deleted."""
         Settings.set("SignInRouting", None)
         Router.clear_pending()
         if Router.is_ours():
@@ -1128,6 +1139,7 @@ class Router:
 
     @staticmethod
     def hold_loop(seconds=20):
+        """Takes the handler back every half second for the given number of seconds."""
         end = time.time() + seconds
         while time.time() < end:
             try:
