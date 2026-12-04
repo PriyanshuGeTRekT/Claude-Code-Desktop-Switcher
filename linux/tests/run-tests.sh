@@ -59,6 +59,7 @@ check "--list shows only Default at first" '[ "$(echo "$out" | wc -l | tr -d " "
 out="$(sw --add-account)"
 check "--add-account reports Account 2" 'echo "$out" | grep -q "Added .Account 2."'
 check "Account 2 folder made" '[ -d "$P/Account 2" ]'
+check "... and only its owner can open it, as with Claude's own folder" '[ "$(stat -c %a "$P/Account 2")" = 700 ]'
 check "Account 2 opened" 'wait_open "Account 2" open'
 check "it was started with its own folder and window class" 'grep -qF "args=[--user-data-dir=$P/Account 2|--class=ClaudeProfile-account-2]" "$log"'
 main_pid="$(grep -F "args=[--user-data-dir=$P/Account 2|" "$log" | head -1 | sed "s/^pid=\([0-9]*\) .*/\1/")"
