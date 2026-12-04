@@ -2303,6 +2303,14 @@ function Get-ShortcutDirs {
     return @([Environment]::GetFolderPath('Desktop'), (Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs'))
 }
 
+<#
+    .SYNOPSIS
+        Returns the script that shortcuts and handlers should run.
+    .DESCRIPTION
+        The installed copy when it exists, otherwise this script.
+    .OUTPUTS
+        [string] the path.
+#>
 function Get-LauncherScript {
     # Shortcuts point at the installed copy when there is one, so moving or deleting
     # the folder the switcher was downloaded to cannot break them.
@@ -2312,6 +2320,12 @@ function Get-LauncherScript {
 
 $script:ShortcutStyles = @('headless', 'hidden', 'plain')
 
+<#
+    .SYNOPSIS
+        Returns the launcher style from the ShortcutStyle setting.
+    .OUTPUTS
+        'headless', 'hidden' or 'plain'; 'headless' when unset or unknown.
+#>
 function Get-ShortcutStyle {
     $style = [string](Get-Setting 'ShortcutStyle')
     if ($script:ShortcutStyles -contains $style) { return $style }
@@ -2327,6 +2341,23 @@ function Get-ShortcutStyle {
 #             installed copy, such as RemoteSigned (-Install unblocks the file).
 # Some antivirus products delete the first shape as a trojan pattern (issue #10); the
 # others exist for them. Returns Execute, Argument and, for a visible console, WindowStyle.
+
+<#
+    .SYNOPSIS
+        Builds the command that runs this script from a shortcut, task or handler.
+    .DESCRIPTION
+        headless runs conhost --headless powershell on Windows 10 1809 (build 17763) and
+        later when conhost.exe exists, and falls back to the hidden shape otherwise. hidden
+        runs powershell -WindowStyle Hidden. plain is hidden without -ExecutionPolicy
+        Bypass. All add -NoProfile -File with Get-LauncherScript.
+    .PARAMETER ScriptArgs
+        Arguments for this script, already quoted.
+    .PARAMETER Visible
+        For a window the user should see. Outside the headless shape, -WindowStyle Hidden is
+        left out and a minimized console (WindowStyle 7) is asked for instead.
+    .OUTPUTS
+        A hashtable with Execute, Argument and WindowStyle ($null unless Visible applies).
+#>
 function Get-LauncherCommand {
     param([string]$ScriptArgs, [switch]$Visible)
     $ps      = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -2341,6 +2372,19 @@ function Get-LauncherCommand {
     return @{ Execute = $ps; Argument = "-WindowStyle Hidden $cmd"; WindowStyle = $null }
 }
 
+<#
+    .SYNOPSIS
+        Points a shortcut at the launcher command.
+    .DESCRIPTION
+        Sets the shortcut's TargetPath and Arguments, and its WindowStyle when the command
+        has one.
+    .PARAMETER Link
+        A WScript.Shell shortcut object.
+    .PARAMETER ScriptArgs
+        Arguments for this script.
+    .PARAMETER Window
+        Use the visible-window shape (Get-LauncherCommand -Visible).
+#>
 function Set-LauncherTarget {
     param([Parameter(Mandatory)]$Link, [string]$ScriptArgs, [switch]$Window)
     $cmd = Get-LauncherCommand -ScriptArgs $ScriptArgs -Visible:$Window
@@ -2424,6 +2468,12 @@ function New-AddAccountShortcut {
     return $link.FullName
 }
 
+<#
+    .SYNOPSIS
+        Opens the switcher window in a new process.
+    .DESCRIPTION
+        Uses the visible launcher shape; a console that is not headless starts minimized.
+#>
 function Start-SwitcherWindow {
     $cmd = Get-LauncherCommand -Visible
     if ($cmd.WindowStyle) { Start-Process -FilePath $cmd.Execute -ArgumentList $cmd.Argument -WindowStyle Minimized }
