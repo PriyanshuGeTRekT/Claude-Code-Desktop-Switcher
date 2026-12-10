@@ -1270,7 +1270,9 @@ function Get-ProfileArgs {
     $items = @(if ($raw -is [string]) { $raw } else {
         # Windows' quoting rules: backslashes are doubled where a quote follows them, the
         # closing one included, so "C:\My dir\" does not swallow its own closing quote.
-        foreach ($i in $raw) { $v = [string]$i; if ($v -match '[\s"]') { '"' + (($v -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"' } else { $v } }
+        # \z, not $: in .NET $ also matches before a final line break, which becomes a space
+        # below, so the backslashes there do not stand before the closing quote.
+        foreach ($i in $raw) { $v = [string]$i; if ($v -match '[\s"]') { '"' + (($v -replace '(\\*)"', '$1$1\"') -replace '(\\+)\z', '$1$1') + '"' } else { $v } }
     })
     return (($items -join ' ') -replace '[\r\n]+', ' ').Trim()
 }
@@ -3002,7 +3004,10 @@ function Sync-Watchdog {
     .SYNOPSIS
         Removes what the switcher put outside its profile folders.
     .DESCRIPTION
-        Turns sign-in routing off and restores the claude:// handler, removes the watchdog
+        Turns sign-in routing off and restores Claude's claude:// handler as far as Windows
+        allows: while Windows still has the router picked as the default app for claude://,
+        that registration is kept, and the choice has to be changed back in Settings >
+        Default apps. It also removes the watchdog
         task, the switcher, Add account and profile shortcuts, and the .switcher folder
         (installed copy, icons, logs). Profiles and settings.json are kept unless
         RemoveProfiles is given. Failures to restore routing, remove the task or delete a
@@ -3038,8 +3043,10 @@ function Uninstall-Switcher {
             catch { $done.Add("kept '$($p.Name)': $($_.Exception.Message)") }
         }
         # Deleting an account runs Sync-Watchdog, which makes the task again while another
-        # account (Default, say) is still marked to keep running. Take it away again.
-        try { Remove-Watchdog } catch { }
+        # account (Default, say) is still marked to keep running. Take it away again, and
+        # say so if that fails: the task would point at the script removed below.
+        try { if (Test-WatchdogInstalled) { Remove-Watchdog } }
+        catch { $done.Add("could not remove the watchdog task: $($_.Exception.Message)") }
     }
     # The switcher's own folder holds the installed copy, which may be this very script.
     # Windows can delete a script that is running, but not a folder that is some process's
@@ -3318,8 +3325,10 @@ function Copy-CodeSession {
         Runs at start-up. Dot-folders, junctions and running profiles are skipped. An
         existing target is replaced only when it holds no files. After a move a junction is
         left at the old place, and on the Store build the profile's part of the package's
-        LocalCache\Local moves along. Anything not moved is logged to switcher-error.log and
-        tried again on a later run.
+        LocalCache\Local moves along. A profile folder that could not move is logged to
+        switcher-error.log and tried again on a later run; a running one is skipped without a
+        log line and tried again too. A LocalCache part that could not move is logged but not
+        retried, because the folder itself has moved and its old place is now a junction.
 #>
 function Move-LegacyProfileFolder {
     # Profiles used to live in %LOCALAPPDATA%\ClaudeProfiles\<id>, where Cowork's VM never
@@ -5039,11 +5048,18 @@ function Invoke-UninstallSwitcher {
     if ($answer -ne 'Yes') { return }
     try {
         $done = @(Uninstall-Switcher)
-        Show-Message ("Done:`n`n- " + ($done -join "`n- ")) 'Uninstall' | Out-Null
     } catch {
         Show-Message $_.Exception.Message 'Uninstall' 'OK' 'Error' | Out-Null
         return
     }
+    # Uninstall-Switcher reports what it could not do in its result instead of throwing. Then
+    # the switcher stays open, so the rest can be tried again or done by hand.
+    $failed = @($done | Where-Object { $_ -like 'could not *' -or $_ -like "kept '*" })
+    if ($failed.Count) {
+        Show-Message ("Partly done. These steps did not work:`n`n- " + ($failed -join "`n- ") + "`n`nEverything else:`n`n- " + (@($done | Where-Object { $failed -notcontains $_ }) -join "`n- ")) 'Uninstall' 'OK' 'Warning' | Out-Null
+        return
+    }
+    Show-Message ("Done:`n`n- " + ($done -join "`n- ")) 'Uninstall' | Out-Null
     Exit-Switcher
 }
 
