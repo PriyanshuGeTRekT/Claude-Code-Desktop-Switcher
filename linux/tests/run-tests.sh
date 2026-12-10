@@ -59,6 +59,7 @@ check "--list shows only Default at first" '[ "$(echo "$out" | wc -l | tr -d " "
 out="$(sw --add-account)"
 check "--add-account reports Account 2" 'echo "$out" | grep -q "Added .Account 2."'
 check "Account 2 folder made" '[ -d "$P/Account 2" ]'
+check "... and only its owner can open it, as with Claude's own folder" '[ "$(stat -c %a "$P/Account 2")" = 700 ]'
 check "Account 2 opened" 'wait_open "Account 2" open'
 check "it was started with its own folder and window class" 'grep -qF "args=[--user-data-dir=$P/Account 2|--class=ClaudeProfile-account-2]" "$log"'
 main_pid="$(grep -F "args=[--user-data-dir=$P/Account 2|" "$log" | head -1 | sed "s/^pid=\([0-9]*\) .*/\1/")"
@@ -88,9 +89,11 @@ check "settings.json, which can hold tokens, is readable by its owner only" '[ "
 sw --edit "Account 2" --color 3 --flags="--x-one --x-two" --env EXTRA=1 >/dev/null
 setting() { "$py" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(json.dumps(d.get(sys.argv[2],{}).get(sys.argv[3])))' "$P/settings.json" "$@"; }
 check "--edit saves the colour" '[ "$(setting ChosenColors "Account 2")" = 3 ]'
+check "--edit refuses a colour outside 0-7 and keeps the old one" '! sw --edit "Account 2" --color 8 >/dev/null && [ "$(setting ChosenColors "Account 2")" = 3 ]'
 check "--edit saves the flags" 'setting ProfileArgs "Account 2" | grep -qF -- "--x-one --x-two"'
 check "--edit adds the variable and keeps the others" 'setting ProfileEnv "Account 2" | grep -qF "\"EXTRA\": \"1\"" && setting ProfileEnv "Account 2" | grep -qF "peer-2"'
 check "--edit refuses a taken name and saves nothing" '! sw --edit "Account 2" --name Default --color 5 >/dev/null && grep -q "\"Account 2\": 3" "$P/settings.json"'
+check "--edit --clear-env removes the variables" 'sw --edit "Account 2" --clear-env >/dev/null && [ "$(setting ProfileEnv "Account 2")" = null ]'
 
 echo "== rename, quit, delete"
 out="$(sw --rename "Account 2" Work)"
@@ -98,6 +101,7 @@ check "--rename reports the new name" 'echo "$out" | grep -q "Renamed .Account 2
 check "--list shows the label and the folder" 'sw --list | grep -q "^Work \[Account 2\]"'
 check "--launch finds it by its new name" 'sw --launch Work | grep -q "Switched to .Work."'
 check "a taken name is refused" '! sw --rename Work Default >/dev/null'
+check "a name with a line break is refused" '! sw --rename Work "$(printf "Work\nExec=x")" >/dev/null && sw --list | grep -q "^Work \[Account 2\]"'
 out="$(sw --launch Nope)"; status=$?
 check "an unknown name is refused, listing the accounts" '[ "$status" -ne 0 ] && echo "$out" | grep -q "Profiles: Default, Work"'
 out="$(sw --quit Work)"
@@ -144,6 +148,8 @@ if command -v desktop-file-validate >/dev/null; then
 fi
 sw --rename Beta "Client Acme" >/dev/null
 check "a rename updates the launcher" 'grep -q "^Name=Claude (Client Acme)$" "$APPS/claude-profile-beta.desktop"'
+check "--remove-launchers takes the launchers and icons out again" 'sw --remove-launchers | grep -q "^Removed [1-9]" && ! ls "$APPS"/claude-profile-*.desktop >/dev/null 2>&1 && ! ls "$XDG_DATA_HOME"/icons/hicolor/scalable/apps/claude-profile-*.svg >/dev/null 2>&1'
+sw --install-launchers >/dev/null
 
 echo "== sign-in routing"
 mkdir -p "$XDG_CONFIG_HOME"
@@ -182,6 +188,7 @@ sw --handle-link "claude://claude.ai/chat/x?n=four" >/dev/null
 check "... or to the account Open Other Links In names" 'reached "n=four" "Client Acme"'
 sw --handle-link 'claude://claude.ai/sso-callback?code=five six' >/dev/null; sleep 0.5
 check "a malformed link is refused" '! grep -q "code=five" "$log" && grep -q "Refused" "$P/.switcher/router.log"'
+check "--open-link refuses a link that is not claude://" '! sw --open-link "https://example.com/?n=eight" --account "Client Acme" >/dev/null && ! grep -q "n=eight" "$log"'
 if command -v gio >/dev/null; then
     gio open "claude://claude.ai/chat/x?n=seven" >/dev/null 2>&1
     check "a link opened through the desktop reaches the router" 'reached "n=seven" "Client Acme"'
@@ -202,6 +209,8 @@ out="$(sw --doctor)"
 echo "$out" | sed "s/^/      /"
 check "--doctor names the version, the accounts and routing" 'echo "$out" | grep -q "Claude Profile Switcher .* (Linux)" && echo "$out" | grep -q "Alpha" && echo "$out" | grep -q "routing:  on"'
 check "--doctor leaves out the user name" '! echo "$out" | grep -qiw "$(id -un)"'
+check "... but not from inside other words" 'USER=switch sw --doctor | grep -q "^Claude Profile Switcher "'
+check "... nor from a name joined to it with an underscore" '[ "$(USER=pi "$py" -c "import importlib.machinery as m, importlib.util as u, sys; l=m.SourceFileLoader(\"cs\", sys.argv[1]); s=u.spec_from_loader(\"cs\", l); c=u.module_from_spec(s); l.exec_module(c); print(c.redact(\"/home/pi/x pi_backup pid\"))" "$src")" = "/home/<user>/x pi_backup pid" ]'
 out="$(sw --uninstall)"
 check "--uninstall gives links back and removes the launchers" 'grep -q "^x-scheme-handler/claude=claude-desktop.desktop$" "$XDG_CONFIG_HOME/mimeapps.list" && ! ls "$APPS"/claude-profile-* >/dev/null 2>&1'
 check "... and keeps the accounts" '[ -d "$P/Alpha" ] && [ -f "$P/settings.json" ] && echo "$out" | grep -q "remove-profiles"'

@@ -6,6 +6,10 @@
 *.lnk
 settings.json
 
+# Python bytecode. py_compile in linux/build.sh and in CI writes it beside
+# linux/claude-switcher.
+__pycache__/
+
 # Windows / editor noise
 Thumbs.db
 desktop.ini
@@ -13,3 +17,8 @@ desktop.ini
 .vscode/
 *.swp
 *~
+
+# What the build and test commands in CONTRIBUTING.md leave in the checkout
+/dist/
+/shots/
+/macos/build/

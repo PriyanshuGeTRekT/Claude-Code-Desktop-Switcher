@@ -8,10 +8,17 @@ on:
     paths: ['macos/**', '.github/workflows/macos.yml']
   workflow_dispatch:
 
+# The jobs only read the code and upload artifacts, which needs no write access.
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     name: Build, test and screenshot
     runs-on: macos-latest
+    # A run takes about three minutes. The tests drive real GUI processes, so one that
+    # hangs is stopped here instead of holding a macOS runner for the default six hours.
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v5
@@ -23,14 +30,14 @@ jobs:
         run: bash macos/tests/run-tests.sh "$RUNNER_TEMP/build/Claude Profile Switcher.app/Contents/MacOS/ClaudeSwitcher" "$RUNNER_TEMP/shots"
 
       - name: Upload the app
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ClaudeProfileSwitcher-macOS
           path: ${{ runner.temp }}/build/ClaudeProfileSwitcher-macOS.zip
 
       - name: Upload the screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: macos-screenshots
           path: ${{ runner.temp }}/shots

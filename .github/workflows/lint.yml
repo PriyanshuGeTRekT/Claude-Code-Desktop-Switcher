@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# The jobs only read the code and upload artifacts, which needs no write access.
+permissions:
+  contents: read
+
 jobs:
   analyze:
     name: PSScriptAnalyzer

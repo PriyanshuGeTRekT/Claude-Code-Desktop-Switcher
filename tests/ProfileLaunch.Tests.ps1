@@ -48,11 +48,21 @@ Invoke-WithProfileEnv -Id 'Work' { Assert ($null -eq [Environment]::GetEnvironme
 
 # Extra flags per account.
 Assert ((Get-ProfileArgs -Id 'Work') -eq '') 'Flags without a setting'
+# A list item ending in a backslash and a line break: the break becomes a space, so the
+# backslash no longer stands before the closing quote and stays single.
+$script:Settings = @{ ProfileArgs = [pscustomobject]@{ Work = @("C:\my dir\`n") } }
+Assert ((Get-ProfileArgs -Id 'Work') -eq '"C:\my dir\ "') "Backslash before a final line break doubled: $(Get-ProfileArgs -Id 'Work')"
+$script:Settings = @{ ProfileArgs = [pscustomobject]@{ Work = @('C:\my dir\') } }
+Assert ((Get-ProfileArgs -Id 'Work') -eq '"C:\my dir\\"') 'Backslash before the closing quote not doubled'
+$script:Settings = @{}
 $script:Settings = @{ ProfileArgs = [pscustomobject]@{ Work = '--enable-logging --v=1' } }
 Assert ((Get-ProfileArgs -Id 'Work') -eq '--enable-logging --v=1') 'String flags changed'
 Assert ((Get-ProfileArgs -Id 'Other') -eq '') 'Flags leaked to another profile'
 $script:Settings = @{ ProfileArgs = [pscustomobject]@{ Work = @('--a', 'b c', 'd"e') } }
 Assert ((Get-ProfileArgs -Id 'Work') -eq '--a "b c" "d\"e"') "Array flags not quoted: $(Get-ProfileArgs -Id 'Work')"
+# A backslash before a quote, the closing one included, is doubled so the quote still counts.
+$script:Settings = @{ ProfileArgs = [pscustomobject]@{ Work = @('--dir=C:\My Dir\', 'a\"b c', 'C:\no\spaces\') } }
+Assert ((Get-ProfileArgs -Id 'Work') -eq '"--dir=C:\My Dir\\" "a\\\"b c" C:\no\spaces\') "Backslashes before a quote: $(Get-ProfileArgs -Id 'Work')"
 $script:Settings = @{ ProfileArgs = [pscustomobject]@{ Work = "--a`r`n--b" } }
 Assert ((Get-ProfileArgs -Id 'Work') -eq '--a --b') 'Line break kept in flags'
 
@@ -128,6 +138,20 @@ Assert ($script:Launched[-1].Target -eq 'Default') 'A missing OpenLinksIn accoun
 $before = $script:Launched.Count
 Invoke-SignInRouter -Link 'claude://claude.ai/new" -Revert'
 Assert ($script:Launched.Count -eq $before -and $script:Log[-1] -like 'Refused*') 'An unsafe link was launched'
+
+# When routing a sign-in fails, it still goes to Default, the pending marker is cleared so
+# the next sign-in is not sent to a stale account, and the handler is still taken back.
+$script:Settings = @{ SignInRouting = $true }
+$script:Pending = 'Work'
+$script:Retook = $false
+function Test-RouterRegistered { $script:Retook = $true; return $true }
+function Get-FrontmostPid { param($ProcessIds) throw 'window list unavailable' }
+Invoke-SignInRouter -Link 'claude://login/abc'
+Assert ($script:Launched[-1].Target -eq 'Default' -and $script:Log[-1] -like 'Routing failed*') 'A failed routing did not fall back to Default'
+Assert ($null -eq $script:Pending) 'Pending marker kept after a failed routing'
+Assert $script:Retook 'Handler not taken back after a failed routing'
+function Get-FrontmostPid { param($ProcessIds) return 0 }
+function Test-RouterRegistered { return $true }
 
 
 # Issue #28: Windows can refuse to run the Store build's Claude.exe directly. Claude is

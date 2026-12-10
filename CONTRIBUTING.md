@@ -201,3 +201,10 @@ The switcher's own files (installed copy, icons) live in
 `%LOCALAPPDATA%\ClaudeProfiles\settings.json`. For sign-in problems, include
 `.switcher\sign-in-router.log` and the output of `-Status`. Neither contains a sign-in link
 or token, but `-Status` prints paths, so replace your username there as described above.
+
+On macOS and Linux, paste the output of `--doctor` instead (`claude-switcher --doctor` on
+Linux; on macOS, the app's `ClaudeSwitcher` binary as shown in the README). It replaces your
+user name in the same way. Settings are in `settings.json` and the logs (`router.log`,
+`update.log`, and `watchdog.log` on macOS) in `.switcher`, both inside
+`~/Library/Application Support/ClaudeProfiles` on macOS and `~/.config/ClaudeProfiles` on
+Linux.

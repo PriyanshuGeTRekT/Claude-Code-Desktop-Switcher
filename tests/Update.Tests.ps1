@@ -53,6 +53,27 @@ try {
     Assert ($null -eq (Test-DownloadedScript -Path $copy -ExpectedHash $hash)) 'A script without a version should give no version'
 } finally { Remove-Item -LiteralPath $copy -Force -ErrorAction SilentlyContinue }
 
+# A script download that fails halfway leaves no partial file in the temp folder.
+$node = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Find-SwitcherUpdate'}, $true)
+if (-not $node) { throw 'Missing function: Find-SwitcherUpdate' }
+. ([scriptblock]::Create($node.Extent.Text))
+$script:ReleaseBase = 'https://example.invalid/download'
+$script:ScriptPath = $source
+$script:InstalledScript = New-TempFileName -Suffix '.ps1'   # not created: no installed copy
+$script:Partial = $null
+function Get-WebFile {
+    param($Url, $Path)
+    if ($Url -like '*SHA256SUMS.txt') { [IO.File]::WriteAllText($Path, ('0' * 64) + '  ClaudeSwitcher.ps1'); return }
+    $script:Partial = $Path
+    [IO.File]::WriteAllText($Path, 'half a scr')
+    throw 'The connection was closed.'
+}
+$failed = $false
+try { Find-SwitcherUpdate | Out-Null } catch { $failed = $_.Exception.Message -like '*connection*' }
+Remove-Item Function:\Get-WebFile
+Assert $failed 'A failed download was not reported'
+Assert ($script:Partial -and -not (Test-Path -LiteralPath $script:Partial)) 'Partial download left in the temp folder'
+
 # Where an update goes: the installed copy when there is one, else the running script.
 $script:ScriptPath = $source
 $script:InstalledScript = New-TempFileName -Suffix '.ps1'
@@ -72,5 +93,23 @@ try {
     Assert ((Get-UpdateTargetVersion) -eq '0') 'An installed copy without a version should count as 0'
 } finally { Remove-Item -LiteralPath $script:InstalledScript -Force -ErrorAction SilentlyContinue }
 Assert ((Get-UpdateTargetVersion) -eq '9.9.9') 'Without an installed copy the running version should be used'
+
+# Installing over the installed copy logs the version it replaced, not the new one.
+$node = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Install-SwitcherUpdate'}, $true)
+if (-not $node) { throw 'Missing function: Install-SwitcherUpdate' }
+. ([scriptblock]::Create($node.Extent.Text))
+$script:UpdateLog = @()
+function Write-UpdateLog { param($Message) $script:UpdateLog += $Message }
+$script:InstalledScript = New-TempFileName -Suffix '.ps1'
+$script:UpdateInfoPath  = New-TempFileName -Suffix '.json'
+$download = New-TempFileName -Suffix '.ps1'
+try {
+    [IO.File]::WriteAllText($script:InstalledScript, "`$script:SwitcherVersion = '2.1.0'`r`n")
+    [IO.File]::WriteAllText($download, "`$script:SwitcherVersion = '2.2.0'`r`n")
+    Install-SwitcherUpdate -Found @{ Version = '2.2.0'; Path = $download }
+    Assert ((Get-UpdateTargetVersion) -eq '2.2.0') 'Update not copied over the installed copy'
+    Assert (-not (Test-Path -LiteralPath $download)) 'Downloaded file left behind'
+    Assert ($script:UpdateLog[-1] -like 'Installed 2.2.0 over 2.1.0 at *') "Update log: $($script:UpdateLog[-1])"
+} finally { Remove-Item -LiteralPath $script:InstalledScript, $download -Force -ErrorAction SilentlyContinue }
 
 Write-Output 'PASS: published checksum parsing, version line, version order, downloaded script accepted or refused (checksum, parse), no version for old releases, update target, the version of the target.'

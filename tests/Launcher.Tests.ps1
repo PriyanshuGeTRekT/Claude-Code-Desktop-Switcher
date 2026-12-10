@@ -53,10 +53,34 @@ if ($me) {
     Assert ($hidden -notmatch [regex]::Escape($me) -and $hidden -eq 'C:\Users\<user>\AppData and c:\users\<user>\x and <user>') "Redaction: $hidden"
 }
 Assert ((Hide-UserName -Text 'nothing personal') -eq 'nothing personal') 'Text without the name should be untouched'
+# A profile folder named differently from the account (renamed since) is hidden as well.
+$savedUser = $env:USERNAME; $savedProfile = $env:USERPROFILE
+try {
+    $env:USERNAME = 'newname'; $env:USERPROFILE = 'C:\Users\oldname'
+    $hidden = Hide-UserName -Text 'C:\Users\oldname\AppData for newname'
+    Assert ($hidden -eq 'C:\Users\<user>\AppData for <user>') "Profile folder not hidden: $hidden"
+    $env:USERNAME = 'ann'; $env:USERPROFILE = 'C:\Users\anna'
+    Assert ((Hide-UserName -Text 'C:\Users\anna\x') -eq 'C:\Users\<user>\x') 'A longer folder name was only partly hidden'
+} finally { $env:USERNAME = $savedUser; $env:USERPROFILE = $savedProfile }
 
 # Log tails: a missing log is said so, not an error.
 Remove-Item Function:\Test-Path   # the real one from here on
 $tail = @(Get-LogTailText -Path (Join-Path ([IO.Path]::GetTempPath()) ('claude-switcher-missing-' + [guid]::NewGuid().ToString('N') + '.log')))
 Assert ($tail.Count -eq 1 -and $tail[0] -like '  (no claude-switcher-missing-*.log)') "Missing log: $($tail -join '|')"
+
+# An uninstall that reports a failed step keeps the switcher open, and says which step.
+$node = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-UninstallSwitcher'}, $true)
+if (-not $node) { throw 'Missing function: Invoke-UninstallSwitcher' }
+. ([scriptblock]::Create($node.Extent.Text))
+$script:Shown = @(); $script:Exited = $false
+function Show-Message { param($Text, $Title, $Buttons, $Icon) $script:Shown += ,@{ Text = $Text; Icon = $Icon }; return 'Yes' }
+function Exit-Switcher { $script:Exited = $true }
+function Uninstall-Switcher { 'removed the shortcuts'; 'could not remove the watchdog task: access denied' }
+Invoke-UninstallSwitcher
+Assert (-not $script:Exited) 'Switcher exited after a partial uninstall'
+Assert ($script:Shown[-1].Icon -eq 'Warning' -and $script:Shown[-1].Text -match 'did not work' -and $script:Shown[-1].Text -match 'watchdog') 'Partial uninstall not reported as such'
+function Uninstall-Switcher { 'removed the shortcuts'; "kept your accounts and settings.json; add -RemoveProfiles to delete them" }
+Invoke-UninstallSwitcher
+Assert $script:Exited 'Switcher stayed open after a full uninstall'
 
 Write-Output 'PASS: shortcut style read and defaulted, launcher shapes (headless, hidden, visible, plain without the policy switch), user name redaction, missing log tail.'

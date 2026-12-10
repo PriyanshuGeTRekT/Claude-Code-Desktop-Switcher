@@ -5,7 +5,8 @@
 # Usage: macos/tests/run-tests.sh path/to/ClaudeSwitcher [screenshot-folder]
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-bin="$1"
+bin="${1:-}"
+[ -x "$bin" ] || { echo "Usage: macos/tests/run-tests.sh path/to/ClaudeSwitcher [screenshot-folder]" >&2; exit 2; }
 shots="${2:-}"
 root="$(mktemp -d)/switcher test"
 export CLAUDE_SWITCHER_SUPPORT_DIR="$root/Application Support"
@@ -14,6 +15,15 @@ export CLAUDE_SWITCHER_APP="$root/Fake Apps/Claude.app"
 export CLAUDE_SWITCHER_LAUNCHAGENTS_DIR="$root/LaunchAgents"
 P="$CLAUDE_SWITCHER_SUPPORT_DIR/ClaudeProfiles"
 agent="io.github.priyanshugetrekt.claude-profile-switcher.test"
+# However the run ends (a failed check, Ctrl-C), leave no stand-in Claude running, no
+# test agent loaded in launchd and no temporary folder behind.
+cleanup() {
+    pkill -f "Fake Apps/Claude.app/Contents/MacOS/Claude" 2>/dev/null
+    for a in watchdog login; do launchctl bootout "gui/$(id -u)/$agent.$a" 2>/dev/null; done
+    local tmp="${root%/switcher test}"
+    if [ -n "$tmp" ] && [ "$tmp" != "$root" ]; then rm -rf "$tmp"; fi
+}
+trap cleanup EXIT
 # Edits settings.json: python3 is on every GitHub macOS runner.
 setting() { python3 - "$P/settings.json" "$@" <<'PY'
 import json, sys, os
@@ -86,6 +96,9 @@ refused() { local msg="$1" out; shift; out="$(sw "$@")" && return 1; echo "$out"
 check "--open-link refuses anything but a claude:// link" 'refused "not a claude:// link" --open-link "https://example.com/x"'
 check "--rename refuses a name with a slash" 'refused "cannot start with a dot or contain /" --rename Default "a/b"'
 check "--transfer refuses the same account twice" 'refused "Pick two different accounts" --transfer Default Default'
+mkdir -p "$root/Not An App.framework/Resources"
+printf '%s' '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>io.example.framework</string><key>CFBundlePackageType</key><string>FMWK</string></dict></plist>' > "$root/Not An App.framework/Resources/Info.plist"
+check "--claude-path to a bundle that is not an app is refused" '! sw --claude-path "$root/Not An App.framework" >/dev/null'
 check "... and none of that wrote any settings" '[ ! -f "$P/settings.json" ]'
 out="$(sw --list)"
 check "--list shows only Default at first" '[ "$(echo "$out" | wc -l | tr -d " ")" = 1 ] && echo "$out" | grep -q "^Default"'
@@ -107,6 +120,7 @@ sw --launch Default >/dev/null
 check "Default opened" 'wait_open "Default" open'
 check "Default was started without --user-data-dir" 'grep -q "args=\[\]" "$log"'
 check "both show as open" '[ "$(sw --list | grep -c "open (pid")" = 2 ]'
+check "--claude-path refuses a folder that is not an app" '! sw --claude-path "$root/Fake Apps" >/dev/null && ! grep -qs ClaudePath "$P/settings.json"'
 
 echo "== flags and environment per account"
 cat > "$CLAUDE_SWITCHER_SUPPORT_DIR/ClaudeProfiles/settings.json" <<'EOF'
@@ -133,13 +147,18 @@ check "an unknown name is refused, listing the accounts" '[ "$status" -ne 0 ] &&
 out="$(sw --quit Work)"
 check "--quit reports it" 'echo "$out" | grep -q "Quit .Work."'
 check "Work is no longer open" 'wait_open "Work" closed'
+mkdir -p "$P/Account 2 b"; sw --launch "Account 2 b" >/dev/null
+check "an account whose folder name extends another's shows as open itself" 'wait_open "Account 2 b" open && sw --list | grep "^Work" | grep -q "not open"'
+sw --quit "Account 2 b" >/dev/null; wait_open "Account 2 b" closed; rm -rf "$P/Account 2 b"
 check "--quit on a closed account says so" 'sw --quit Work | grep -q "was not open"'
 check "Default is still open" 'sw --list | grep "^Default" | grep -q "open (pid"'
 check "Default cannot be deleted" '! sw --delete Default >/dev/null'
+sw --open-links-in Work >/dev/null
 out="$(sw --delete Work)"
 check "--delete reports it" 'echo "$out" | grep -q "Deleted .Work."'
 check "its folder is gone" '[ ! -d "$CLAUDE_SWITCHER_SUPPORT_DIR/ClaudeProfiles/Account 2" ]'
 check "its label is gone from settings.json" '! grep -q "\"Account 2\"" "$CLAUDE_SWITCHER_SUPPORT_DIR/ClaudeProfiles/settings.json"'
+check "... and so is Open Other Links In, which named it" '! grep -q OpenLinksIn "$P/settings.json"'
 check "an unknown option is refused" '! sw --bogus >/dev/null'
 sw --quit Default >/dev/null
 
@@ -243,6 +262,7 @@ fi
 echo "== open at login, doctor, uninstall"
 sw --open-at-login on >/dev/null
 check "--open-at-login on writes the login agent" '[ -f "$CLAUDE_SWITCHER_LAUNCHAGENTS_DIR/$agent.login.plist" ]'
+check "--open-at-login refuses anything but on or off, and leaves it on" '! sw --open-at-login yes >/dev/null && [ -f "$CLAUDE_SWITCHER_LAUNCHAGENTS_DIR/$agent.login.plist" ]'
 out="$(sw --doctor)"
 echo "$out" | sed "s/^/      /"
 check "--doctor names the version, Claude and the accounts" 'echo "$out" | grep -q "Claude Profile Switcher" && echo "$out" | grep -q "Claude: 9.9.9" && echo "$out" | grep -q "Alpha"'

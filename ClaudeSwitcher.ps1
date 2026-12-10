@@ -28,7 +28,8 @@
 
 .PARAMETER Install
     Copy the switcher to a fixed location under %LOCALAPPDATA%\ClaudeProfiles and put a
-    "Claude Profile Switcher" shortcut on the desktop and in the Start menu.
+    "Claude Profile Switcher" shortcut on the desktop and in the Start menu, and a
+    "Claude - Add account" shortcut in the Start menu. Then opens the switcher.
 
 .PARAMETER ClaudePath
     Full path to Claude.exe, for installs this script cannot find on its own.
@@ -46,7 +47,8 @@
     browser sign-in comes back to the account that asked for it instead of Default.
 
 .PARAMETER Status
-    Print the state of sign-in routing and of each open account, then exit.
+    Print the state of sign-in routing, where other claude:// links open, which accounts
+    are kept running, and each open account, then exit.
 
 .PARAMETER Revert
     Turn sign-in routing off and put the original claude:// handler back.
@@ -77,7 +79,8 @@
     Print the switcher's version, then exit.
 
 .PARAMETER Update
-    Install the latest release over this switcher, if it is newer, then exit.
+    Install the latest release over the installed copy (this script itself when there is
+    none), if it is newer, then exit.
 
 .PARAMETER CheckUpdate
     Used by the window once a day: look for a newer release and note it for the window
@@ -207,6 +210,14 @@ $script:ScriptPath      = $MyInvocation.MyCommand.Path
 $script:SwitcherVersion = '2.4.2'
 $script:RouterLogPath   = Join-Path $script:SwitcherHome 'sign-in-router.log'
 
+<#
+    .SYNOPSIS
+        Checks that -HandleLink was not combined with any other parameter.
+    .PARAMETER Bound
+        The script's $PSBoundParameters.
+    .OUTPUTS
+        [bool] $true when -HandleLink is absent or is the only parameter bound.
+#>
 function Test-HandleLinkAlone {
     # -HandleLink carries a link from the browser, and Windows hands a quote inside it to
     # this script as separate arguments, so a crafted link can bring parameters of its own.
@@ -226,12 +237,35 @@ if (-not (Test-HandleLinkAlone -Bound $PSBoundParameters)) {
     return
 }
 
+<#
+    .SYNOPSIS
+        Reads one top-level value from settings.json.
+    .DESCRIPTION
+        Returns $null when the file is missing, cannot be parsed, or has no such key.
+    .PARAMETER Name
+        The top-level property to read.
+    .OUTPUTS
+        The value as ConvertFrom-Json produced it (string, number, bool, array or
+        PSCustomObject), or $null.
+#>
 function Get-Setting {
     param([Parameter(Mandatory)][string]$Name)
     if (-not (Test-Path -LiteralPath $script:SettingsPath)) { return $null }
     try { return (Get-Content -LiteralPath $script:SettingsPath -Raw | ConvertFrom-Json).$Name } catch { return $null }
 }
 
+<#
+    .SYNOPSIS
+        Writes one top-level value to settings.json, keeping the others.
+    .DESCRIPTION
+        Reads the existing file into a hashtable (an unreadable file counts as empty), sets
+        the key, creates %LOCALAPPDATA%\ClaudeProfiles if needed and rewrites the whole file
+        as UTF-8 JSON (depth 4). A $null value is stored as null, not removed.
+    .PARAMETER Name
+        The top-level property to write.
+    .PARAMETER Value
+        The value to store; anything ConvertTo-Json can write.
+#>
 function Set-Setting {
     param([Parameter(Mandatory)][string]$Name, $Value)
     $bag = @{}
@@ -246,6 +280,24 @@ function Set-Setting {
     ($bag | ConvertTo-Json -Depth 4) | Set-Content -LiteralPath $script:SettingsPath -Encoding UTF8
 }
 
+<#
+    .SYNOPSIS
+        Builds the object that describes one Claude install.
+    .PARAMETER Kind
+        'Msix' for the Store build, 'Classic' for the installer build ('not found' when
+        -Doctor runs without one).
+    .PARAMETER Exe
+        Full path to Claude.exe.
+    .PARAMETER Version
+        The Store package version, or 'unknown'.
+    .PARAMETER AppUserModelId
+        The Store app's AppUserModelID (<package family>!Claude); $null for the installer
+        build.
+    .PARAMETER DefaultProfilePath
+        The data folder Claude was installed with, for the original account.
+    .OUTPUTS
+        [pscustomobject] with Kind, Exe, Version, AppUserModelId and DefaultProfilePath.
+#>
 function New-InstallInfo {
     param([string]$Kind, [string]$Exe, [string]$Version, [string]$AppUserModelId, [string]$DefaultProfilePath)
     return [pscustomobject]@{
@@ -318,6 +370,24 @@ function Find-ClaudeInstall {
     throw "Could not find the Claude desktop app on this computer.`r`n`r`nIf it is installed somewhere unusual, point at it once and the choice is remembered:`r`n    .\ClaudeSwitcher.ps1 -ClaudePath `"C:\path\to\Claude.exe`""
 }
 
+<#
+    .SYNOPSIS
+        Decides which Claude install to use.
+    .DESCRIPTION
+        Tried in order: the path given on this run (an error when the file does not exist),
+        the ClaudePath saved in settings.json, the InstallCache setting (only with
+        -AllowCache, and only while its exe still exists), then a fresh Find-ClaudeInstall,
+        whose result is saved as the new InstallCache. A given or saved path is always
+        treated as an installer ('Classic') build with its data in %APPDATA%\Claude.
+    .PARAMETER Override
+        A path to Claude.exe given on the command line; empty to skip.
+    .PARAMETER AllowCache
+        Accept the result of an earlier search. Used by -Launch and the link handlers, which
+        run on every click.
+    .OUTPUTS
+        An install object from New-InstallInfo. Throws when Override does not exist or when
+        no install is found.
+#>
 function Resolve-ClaudeInstall {
     param([string]$Override, [switch]$AllowCache)
 
@@ -369,6 +439,22 @@ function Resolve-ClaudeInstall {
 #>
 $script:DataLeftMarker = '.user-data-left.'
 
+<#
+    .SYNOPSIS
+        Follows a .user-data-left marker to where a Claude data folder has moved.
+    .DESCRIPTION
+        See the note above $script:DataLeftMarker. Candidate names come from
+        .user-data-left.<name> files in Path, newest first, plus the lower-cased package
+        family name from AppUserModelId when Path has no config.json. The first
+        %LOCALAPPDATA%\Claude-Data\<name> holding a config.json wins. Names that are not
+        plain folder names are skipped.
+    .PARAMETER Path
+        The data folder Claude was installed with.
+    .PARAMETER AppUserModelId
+        The Store app's AppUserModelID, if any.
+    .OUTPUTS
+        [string] the folder the data is in now, or Path unchanged (also when Path is empty).
+#>
 function Resolve-ClaudeDataPath {
     param([string]$Path, [string]$AppUserModelId)
     if ([string]::IsNullOrWhiteSpace($Path)) { return $Path }
@@ -391,10 +477,32 @@ function Resolve-ClaudeDataPath {
 # The Store package's LocalCache, which receives the package's redirected writes to
 # %LOCALAPPDATA% (see Get-CodeSessionRoot). Anchored on the folder Claude was installed
 # with, which keeps that shape even after the data itself has moved to Claude-Data.
+
+<#
+    .SYNOPSIS
+        Returns the Store package's LocalCache folder.
+    .DESCRIPTION
+        Two levels up from $script:ClaudeApp.DefaultProfilePath (LocalCache\Roaming\Claude),
+        so it stays right after the data itself moves to Claude-Data. Only meaningful for
+        the Store build.
+    .OUTPUTS
+        [string] the LocalCache path.
+#>
 function Get-PackageCachePath {
     return (Split-Path (Split-Path $script:ClaudeApp.DefaultProfilePath -Parent) -Parent)
 }
 
+<#
+    .SYNOPSIS
+        Resolves the Claude install and refreshes the script-scope variables that describe
+        it.
+    .DESCRIPTION
+        Sets $script:ClaudeApp, $script:ClaudeExe and $script:DefaultProfilePath (through
+        Resolve-ClaudeDataPath). The script's -ClaudePath parameter is passed as the
+        override.
+    .PARAMETER AllowCache
+        Passed on to Resolve-ClaudeInstall.
+#>
 function Update-ClaudeInstall {
     param([switch]$AllowCache)
     $script:ClaudeApp          = Resolve-ClaudeInstall -Override $ClaudePath -AllowCache:$AllowCache
@@ -418,6 +526,14 @@ $script:ReleaseBase    = 'https://github.com/PriyanshuGeTRekT/Claude-Code-Deskto
 $script:UpdateInfoPath = Join-Path $script:SwitcherHome 'update-available.json'
 $script:UpdateLogPath  = Join-Path $script:SwitcherHome 'update.log'
 
+<#
+    .SYNOPSIS
+        Appends a timestamped line to update.log.
+    .DESCRIPTION
+        The log is deleted and started over once it passes 100 KB. Any failure is ignored.
+    .PARAMETER Message
+        The text to log.
+#>
 function Write-UpdateLog {
     param([string]$Message)
     try {
@@ -431,6 +547,20 @@ function Write-UpdateLog {
 
 # The sha256sum line for one file name in a SHA256SUMS.txt, with or without the binary
 # marker (*) in front of the name.
+
+<#
+    .SYNOPSIS
+        Finds one file's SHA-256 in the text of a SHA256SUMS.txt.
+    .DESCRIPTION
+        Reads sha256sum-style lines, with or without the '*' binary marker before the file
+        name.
+    .PARAMETER Sums
+        The checksum file's contents.
+    .PARAMETER File
+        The file name to look up; matched exactly.
+    .OUTPUTS
+        [string] the hash in lower case, or $null when the file is not listed.
+#>
 function Get-PublishedHash {
     param([string]$Sums, [Parameter(Mandatory)][string]$File)
     foreach ($line in @($Sums -split "`r?`n")) {
@@ -439,6 +569,15 @@ function Get-PublishedHash {
     return $null
 }
 
+<#
+    .SYNOPSIS
+        Reads the $script:SwitcherVersion value out of a copy of this script's text.
+    .PARAMETER Text
+        The full script text.
+    .OUTPUTS
+        [string] the version, or $null when there is no version line (releases before
+        2.3.0).
+#>
 function Get-ScriptVersion {
     param([string]$Text)
     if ($Text -match "(?m)^\`$script:SwitcherVersion\s*=\s*'([^']+)'") { return $Matches[1] }
@@ -447,6 +586,20 @@ function Get-ScriptVersion {
 
 # -1, 0 or 1 for A against B, on the dotted numbers; anything after them (a pre-release
 # tag) is ignored, and missing parts count as 0.
+
+<#
+    .SYNOPSIS
+        Compares two dotted version strings.
+    .DESCRIPTION
+        Only the leading digits and dots count: anything from the first other character on
+        (a pre-release tag) is ignored, and missing parts count as 0.
+    .PARAMETER A
+        The first version.
+    .PARAMETER B
+        The version to compare it with.
+    .OUTPUTS
+        [int] -1 when A is older than B, 0 when they are equal, 1 when A is newer.
+#>
 function Compare-SwitcherVersion {
     param([Parameter(Mandatory)][string]$A, [Parameter(Mandatory)][string]$B)
     $pa = @(($A -replace '[^0-9.].*$', '') -split '\.' | Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ })
@@ -505,6 +658,20 @@ function New-TempFileName {
 
 # Looks at the latest release. Returns @{ Version; Path } for a newer script, downloaded
 # and verified into a temporary file, or $null when the installed one is current.
+
+<#
+    .SYNOPSIS
+        Checks the latest GitHub release for a newer copy of the switcher.
+    .DESCRIPTION
+        Fetches SHA256SUMS.txt first; when the update target already has the published hash,
+        nothing else is fetched. Otherwise the script is downloaded to a temp file and
+        checked with Test-DownloadedScript, and kept only when its version is newer than the
+        update target's. Throws when the release lists no checksum for ClaudeSwitcher.ps1,
+        on a download error, or when the check fails.
+    .OUTPUTS
+        A hashtable with Version and Path (the checked temp file), or $null when there is
+        nothing newer.
+#>
 function Find-SwitcherUpdate {
     $sumsPath = New-TempFileName -Suffix '.txt'
     try {
@@ -515,8 +682,9 @@ function Find-SwitcherUpdate {
     $target = Get-UpdateTarget
     if ((Test-Path -LiteralPath $target) -and (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLower() -eq $published) { return $null }
     $scriptPath = New-TempFileName -Suffix '.ps1'
-    Get-WebFile -Url "$($script:ReleaseBase)/ClaudeSwitcher.ps1" -Path $scriptPath
     try {
+        # Inside the try: a download that fails halfway leaves a partial file behind too.
+        Get-WebFile -Url "$($script:ReleaseBase)/ClaudeSwitcher.ps1" -Path $scriptPath
         $found = Test-DownloadedScript -Path $scriptPath -ExpectedHash $published
     } catch {
         Remove-Item -LiteralPath $scriptPath -Force -ErrorAction SilentlyContinue
@@ -531,16 +699,35 @@ function Find-SwitcherUpdate {
     return @{ Version = $found; Path = $scriptPath }
 }
 
+<#
+    .SYNOPSIS
+        Puts a downloaded update in place of the update target.
+    .DESCRIPTION
+        Copies the file over Get-UpdateTarget, unblocks it, deletes the temp file and
+        update-available.json, and writes a line to update.log.
+    .PARAMETER Found
+        The result of Find-SwitcherUpdate.
+#>
 function Install-SwitcherUpdate {
     param([Parameter(Mandatory)]$Found)
     $target = Get-UpdateTarget
+    # Read before the copy: afterwards the installed copy already carries the new version.
+    $previous = Get-UpdateTargetVersion
     Copy-Item -LiteralPath $Found.Path -Destination $target -Force
     try { Unblock-File -LiteralPath $target } catch { }
     Remove-Item -LiteralPath $Found.Path -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $script:UpdateInfoPath -Force -ErrorAction SilentlyContinue
-    Write-UpdateLog "Installed $($Found.Version) over $(Get-UpdateTargetVersion) at $target."
+    Write-UpdateLog "Installed $($Found.Version) over $previous at $target."
 }
 
+<#
+    .SYNOPSIS
+        Tells whether a switcher window or tray is running in this session.
+    .DESCRIPTION
+        Checks for the Local\ClaudeProfileSwitcher mutex that the window holds.
+    .OUTPUTS
+        [bool]
+#>
 function Test-SwitcherRunning {
     $existing = $null
     return [System.Threading.Mutex]::TryOpenExisting('Local\ClaudeProfileSwitcher', [ref]$existing)
@@ -590,11 +777,20 @@ try {
     $script:ClaudeExe          = ''
     $script:DefaultProfilePath = Resolve-ClaudeDataPath -Path $script:ClaudeApp.DefaultProfilePath
 }
-if ($ClaudePath) { Set-Setting 'ClaudePath' $script:ClaudeApp.Exe }
+# Not after a -Doctor run that could not use the path: that would replace a working saved
+# path with an empty one.
+if ($ClaudePath -and -not $script:ResolveError) { Set-Setting 'ClaudePath' $script:ClaudeApp.Exe }
 
 # ------------------------------------------------------------------- native --
 
 # Compiling this costs a moment, so it only happens on paths that need it.
+
+<#
+    .SYNOPSIS
+        Loads System.Drawing and compiles the Native.WinApi P/Invoke class.
+    .DESCRIPTION
+        Safe to call repeatedly: the class is compiled only the first time in a process.
+#>
 function Initialize-Native {
     Add-Type -AssemblyName System.Drawing
     if ('Native.WinApi' -as [type]) { return }
@@ -620,12 +816,35 @@ public static extern int AssocQueryString(int flags, int str, string assoc, stri
 # ----------------------------------------------------------------- profiles --
 
 # The junction left at a moved profile's old place (see Move-LegacyProfileFolder).
+
+<#
+    .SYNOPSIS
+        Tells whether a path is a reparse point, such as the junction left at a moved
+        profile's old place.
+    .PARAMETER Path
+        The path to check.
+    .OUTPUTS
+        [bool] $false also when the path does not exist.
+#>
 function Test-Junction {
     param([Parameter(Mandatory)][string]$Path)
     $i = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
     return [bool]($i -and ($i.Attributes -band [IO.FileAttributes]::ReparsePoint))
 }
 
+<#
+    .SYNOPSIS
+        Returns the data folder for a profile id.
+    .DESCRIPTION
+        Default maps to $script:DefaultProfilePath. Any other id maps to
+        %LOCALAPPDATA%\ClaudeProfile-<id>, except that the old ClaudeProfiles\<id> folder is
+        used while it exists, is not a junction, and the new place has no config.json (the
+        profile has not been moved yet). Nothing is created.
+    .PARAMETER Id
+        The profile id (its folder name), not its display name.
+    .OUTPUTS
+        [string] the folder path.
+#>
 function Get-ProfilePath {
     param([Parameter(Mandatory)][string]$Id)
     if ($Id -eq $script:DefaultName) { return $script:DefaultProfilePath }
@@ -642,6 +861,20 @@ function Get-ProfilePath {
 }
 
 # Matches the desktop app's own executable, whichever version of it is running.
+
+<#
+    .SYNOPSIS
+        Builds a regex matching the desktop app's Claude.exe path, whichever version is
+        running.
+    .DESCRIPTION
+        For the Store build it matches any version of the same package under WindowsApps, so
+        an instance still on the previous build counts. For the installer build it matches
+        the folder holding Claude.exe, or the one above it when that is a versioned app-*
+        folder. This is what tells the desktop app apart from the Claude Code CLI, which is
+        also called claude.exe.
+    .OUTPUTS
+        [string] a regex anchored at the start of the path.
+#>
 function Get-DesktopExePattern {
     $dir = Split-Path $script:ClaudeExe -Parent
     if ($script:ClaudeApp.Kind -eq 'Msix') {
@@ -657,6 +890,18 @@ function Get-DesktopExePattern {
     return '^' + [regex]::Escape($dir) + '\\'
 }
 
+<#
+    .SYNOPSIS
+        Finds the running desktop Claude main processes and the profile folder each one
+        uses.
+    .DESCRIPTION
+        Asks WMI for Claude.exe processes, keeps those without a --type= switch whose path
+        matches Get-DesktopExePattern, and reads --user-data-dir from the command line. A
+        process without one counts as Default. When two processes report the same folder,
+        the first one found is kept.
+    .OUTPUTS
+        [hashtable] of profile folder (no trailing backslash) to process id.
+#>
 function Get-RunningProfileMap {
     # Maps a profile directory to the PID of the top-level Claude window process.
     # Child processes carry --type=renderer and friends, so they are filtered out. The
@@ -683,6 +928,16 @@ function Get-RunningProfileMap {
 # Display names. A profile's folder name is its permanent id: Electron keeps absolute
 # paths inside its data, so renaming the folder could break the profile, and existing
 # shortcuts refer to profiles by folder name. Renaming only ever changes this label.
+
+<#
+    .SYNOPSIS
+        Reads the display names given to profiles.
+    .DESCRIPTION
+        The Labels setting maps a profile's id (its folder name, which never changes) to the
+        name shown for it.
+    .OUTPUTS
+        [hashtable] of profile id to label; empty when none are set.
+#>
 function Get-ProfileLabels {
     $map = @{}
     $raw = Get-Setting 'Labels'
@@ -690,6 +945,17 @@ function Get-ProfileLabels {
     return $map
 }
 
+<#
+    .SYNOPSIS
+        Sets or clears a profile's display name.
+    .DESCRIPTION
+        An empty label, or one exactly equal to the id (case-sensitive), removes the entry,
+        so the id is shown again.
+    .PARAMETER Id
+        The profile id.
+    .PARAMETER Label
+        The new display name; empty to clear it.
+#>
 function Set-ProfileLabel {
     param([Parameter(Mandatory)][string]$Id, [string]$Label)
     $map = Get-ProfileLabels
@@ -697,6 +963,18 @@ function Set-ProfileLabel {
     Set-Setting 'Labels' $map
 }
 
+<#
+    .SYNOPSIS
+        Estimates when Claude last used a profile folder.
+    .DESCRIPTION
+        Looks at the write times of Preferences, Local State, config.json, window-state.json
+        and Network\Cookies, which Electron and Claude rewrite while running.
+    .PARAMETER Path
+        The profile folder.
+    .OUTPUTS
+        [datetime] the newest of those times, or $null when none of the files exist (never
+        run).
+#>
 function Get-LastUsed {
     param([Parameter(Mandatory)][string]$Path)
     # A directory's own timestamp only moves when direct children are added or removed,
@@ -709,6 +987,20 @@ function Get-LastUsed {
     return ($stamps | Sort-Object -Descending | Select-Object -First 1)
 }
 
+<#
+    .SYNOPSIS
+        Lists every profile, Default first.
+    .DESCRIPTION
+        Other profiles come from the ClaudeProfile-* folders under %LOCALAPPDATA% and, from
+        the old layout, folders under ClaudeProfiles that are neither dot-folders nor
+        junctions. They follow Default sorted by id, each listed once.
+    .PARAMETER SkipStatus
+        Skip the WMI process lookup and the last-used scan, which is much faster. Pid and
+        LastUsed are then $null.
+    .OUTPUTS
+        A list of [pscustomobject] with Id, Name (label or id), Path, IsDefault, Pid and
+        LastUsed.
+#>
 function Get-ProfileList {
     param([switch]$SkipStatus)
     $running = $(if ($SkipStatus) { @{} } else { Get-RunningProfileMap })
@@ -740,6 +1032,16 @@ function Get-ProfileList {
     return $result
 }
 
+<#
+    .SYNOPSIS
+        Finds a profile by id, or failing that by display name.
+    .PARAMETER Name
+        An id or display name; compared with -eq, so case does not matter.
+    .PARAMETER SkipStatus
+        Passed on to Get-ProfileList.
+    .OUTPUTS
+        The profile object, or $null when nothing matches.
+#>
 function Resolve-ClaudeProfile {
     param([Parameter(Mandatory)][string]$Name, [switch]$SkipStatus)
     $all = Get-ProfileList -SkipStatus:$SkipStatus
@@ -748,6 +1050,22 @@ function Resolve-ClaudeProfile {
     return $hit
 }
 
+<#
+    .SYNOPSIS
+        Checks whether a name can be used for a profile.
+    .DESCRIPTION
+        Refuses an empty name, characters Windows forbids in file names, a leading dot, a
+        trailing dot or space, reserved device names, more than 40 characters, 'Add
+        account', and any id or display name already in use. For a new profile it also
+        refuses a name whose folder already exists in either layout.
+    .PARAMETER Name
+        The proposed name.
+    .PARAMETER ExceptId
+        The id of a profile being renamed: its own current name is then not counted as
+        taken, and the folder check is skipped.
+    .OUTPUTS
+        [string] the reason the name is refused, or $null when it can be used.
+#>
 function Test-ProfileName {
     param([string]$Name, [string]$ExceptId)
     if ([string]::IsNullOrWhiteSpace($Name))              { return 'Name cannot be empty.' }
@@ -769,6 +1087,16 @@ function Test-ProfileName {
     return $null
 }
 
+<#
+    .SYNOPSIS
+        Creates the folder for a new profile.
+    .DESCRIPTION
+        The name is not checked here; callers run Test-ProfileName first.
+    .PARAMETER Name
+        Used as the new profile id.
+    .OUTPUTS
+        The new profile object.
+#>
 function New-ClaudeProfile {
     param([Parameter(Mandatory)][string]$Name)
     $path = Get-ProfilePath -Id $Name
@@ -776,6 +1104,12 @@ function New-ClaudeProfile {
     return (Resolve-ClaudeProfile -Name $Name -SkipStatus)
 }
 
+<#
+    .SYNOPSIS
+        Returns the first free 'Account <n>' name, counting from 2.
+    .OUTPUTS
+        [string]
+#>
 function Get-NextAccountName {
     # New accounts are created before anyone knows which login will go in them, so they
     # start out numbered after Default and can be renamed once signed in.
@@ -784,6 +1118,15 @@ function Get-NextAccountName {
     }
 }
 
+<#
+    .SYNOPSIS
+        Creates the next numbered profile and opens Claude in it.
+    .DESCRIPTION
+        The profile is empty, so Claude starts at its sign-in screen. Start-ClaudeProfile
+        leaves the started process in $script:LaunchedProcess.
+    .OUTPUTS
+        The new profile object.
+#>
 function Add-ClaudeAccount {
     $created = New-ClaudeProfile -Name (Get-NextAccountName)
     # Straight to the sign-in screen: there is nothing else to do with an empty profile.
@@ -791,6 +1134,17 @@ function Add-ClaudeAccount {
     return $created
 }
 
+<#
+    .SYNOPSIS
+        Brings a Claude process's main window to the front.
+    .DESCRIPTION
+        Restores the window first when it is minimized.
+    .PARAMETER ProcessId
+        The Claude main process.
+    .OUTPUTS
+        [bool] $false when the process is gone or has no main window (hidden to the tray,
+        for one); otherwise $true.
+#>
 function Show-ProfileWindow {
     param([Parameter(Mandatory)][int]$ProcessId)
     $proc = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
@@ -805,6 +1159,21 @@ function Show-ProfileWindow {
 # Runs $Action with the profile's ProfileEnv variables set in this process, so the Claude
 # it starts inherits them, then puts the previous values back (or removes them), so a
 # later launch of another profile from this process does not get them too.
+
+<#
+    .SYNOPSIS
+        Runs a script block with a profile's environment variables set in this process.
+    .DESCRIPTION
+        The variables come from the ProfileEnv setting; names that are not valid identifiers
+        are skipped. Afterwards each variable gets its previous value back, or is removed if
+        it was not set before.
+    .PARAMETER Id
+        The profile id.
+    .PARAMETER Action
+        The script block to run, typically one that starts Claude.
+    .OUTPUTS
+        Whatever Action returns.
+#>
 function Invoke-WithProfileEnv {
     param([Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][scriptblock]$Action)
     $saved = @{}
@@ -830,6 +1199,20 @@ function Invoke-WithProfileEnv {
 # "NAME=value" lines, as typed in the Edit dialog, to the map ProfileEnv stores. Lines
 # that are blank or start with # are skipped; the rest must have a valid name before the
 # first = and are reported back, not silently dropped.
+
+<#
+    .SYNOPSIS
+        Parses the NAME=value lines typed in the Edit dialog.
+    .DESCRIPTION
+        Lines are trimmed; blank lines and lines starting with # are skipped. The name is
+        the text before the first = and must be a letter or _ followed by letters, digits or
+        _; the value is the rest of the line. A later line with the same name wins.
+    .PARAMETER Text
+        The text box contents.
+    .OUTPUTS
+        [pscustomobject] with Vars (an ordered dictionary of name to value) and Invalid (the
+        lines that were refused).
+#>
 function ConvertFrom-EnvLines {
     param([string]$Text)
     $vars = [ordered]@{}
@@ -845,6 +1228,14 @@ function ConvertFrom-EnvLines {
     return [pscustomobject]@{ Vars = $vars; Invalid = $invalid }
 }
 
+<#
+    .SYNOPSIS
+        Turns a stored ProfileEnv map back into NAME=value lines.
+    .PARAMETER Vars
+        A dictionary, or a PSCustomObject as read from settings.json.
+    .OUTPUTS
+        [string] the lines joined with CRLF; empty when Vars is empty or $null.
+#>
 function ConvertTo-EnvLines {
     param($Vars)
     if (-not $Vars) { return '' }
@@ -859,12 +1250,29 @@ function ConvertTo-EnvLines {
 # A string is used as typed; array items are quoted when they need it. They go on every
 # launch of that account, so shortcuts pick them up without being made again. A line
 # break cannot be part of a command line, so it becomes a space.
+
+<#
+    .SYNOPSIS
+        Returns a profile's extra command line flags from the ProfileArgs setting.
+    .DESCRIPTION
+        A string is used as typed. Array items are joined with spaces, and an item
+        containing whitespace or a quote is quoted, with inner quotes escaped. Line breaks
+        become spaces.
+    .PARAMETER Id
+        The profile id.
+    .OUTPUTS
+        [string] the flags; empty when none are set.
+#>
 function Get-ProfileArgs {
     param([Parameter(Mandatory)][string]$Id)
     $raw = (Get-Setting 'ProfileArgs').$Id
     if ($null -eq $raw) { return '' }
     $items = @(if ($raw -is [string]) { $raw } else {
-        foreach ($i in $raw) { $v = [string]$i; if ($v -match '[\s"]') { '"' + ($v -replace '"', '\"') + '"' } else { $v } }
+        # Windows' quoting rules: backslashes are doubled where a quote follows them, the
+        # closing one included, so "C:\My dir\" does not swallow its own closing quote.
+        # \z, not $: in .NET $ also matches before a final line break, which becomes a space
+        # below, so the backslashes there do not stand before the closing quote.
+        foreach ($i in $raw) { $v = [string]$i; if ($v -match '[\s"]') { '"' + (($v -replace '(\\*)"', '$1$1\"') -replace '(\\+)\z', '$1$1') + '"' } else { $v } }
     })
     return (($items -join ' ') -replace '[\r\n]+', ' ').Trim()
 }
@@ -872,6 +1280,22 @@ function Get-ProfileArgs {
 # The command line for one launch of an account: its folder, its extra flags, then the
 # link, if any. Default on the Store build never comes here: it starts through the shell,
 # which takes no flags.
+
+<#
+    .SYNOPSIS
+        Builds the Claude.exe command line for one launch of a profile.
+    .DESCRIPTION
+        In order: --user-data-dir with the folder (when Path is given), the profile's extra
+        flags, then the quoted link.
+    .PARAMETER Id
+        The profile id, used to look up its extra flags.
+    .PARAMETER Path
+        The profile folder; leave empty for Default, which uses Claude's own folder.
+    .PARAMETER Link
+        A claude:// link to pass on, already accepted by Test-SafeLink.
+    .OUTPUTS
+        [string] the arguments.
+#>
 function Get-LaunchArgLine {
     param([Parameter(Mandatory)][string]$Id, [string]$Path, [string]$Link)
     $parts = New-Object System.Collections.Generic.List[string]
@@ -908,6 +1332,19 @@ namespace ClaudeSwitcherNative {
 }
 '@
 
+<#
+    .SYNOPSIS
+        Starts a Store app through Windows' IApplicationActivationManager.
+    .DESCRIPTION
+        Compiles the small COM wrapper on first use. Windows' own error dialog is
+        suppressed, so a failure throws instead.
+    .PARAMETER AppUserModelId
+        The app's AppUserModelID.
+    .PARAMETER Arguments
+        The command line passed to the app.
+    .OUTPUTS
+        [int] the process id of the started app.
+#>
 function Invoke-PackagedActivation {
     param([Parameter(Mandatory)][string]$AppUserModelId, [string]$Arguments)
     if (-not ('ClaudeSwitcherNative.PackagedApp' -as [type])) { Add-Type -TypeDefinition $script:PackagedActivationSource }
@@ -953,6 +1390,18 @@ function Start-ClaudeProcess {
 }
 
 # Minimizes a new process's main window as soon as it has one, without activating it.
+
+<#
+    .SYNOPSIS
+        Minimizes a new process's main window, without activating it, as soon as it appears.
+    .DESCRIPTION
+        Polls every 100 ms until the window exists, the process exits or the time runs out.
+        Errors are ignored.
+    .PARAMETER Process
+        The [System.Diagnostics.Process] to watch.
+    .PARAMETER TimeoutSeconds
+        How long to wait for the window. Default 20.
+#>
 function Set-ProcessWindowMinimized {
     param([Parameter(Mandatory)]$Process, [int]$TimeoutSeconds = 20)
     try {
@@ -970,6 +1419,27 @@ function Set-ProcessWindowMinimized {
 }
 
 # Returns 'focused' when the profile was already open, 'started' otherwise.
+
+<#
+    .SYNOPSIS
+        Opens a profile's Claude, or brings its window forward when it is already open.
+    .DESCRIPTION
+        A running profile with a main window is focused. Otherwise Default starts through
+        shell:AppsFolder on the Store build (keeping package identity) or as Claude.exe with
+        its flags on the installer build. Any other profile gets its folder created if
+        needed, sign-in routing prepared when it is on, a Start menu shortcut if it has none
+        (the taskbar takes its icon from there), and Claude.exe started with
+        --user-data-dir; that process is kept in $script:LaunchedProcess, and
+        $script:ShortcutJustCreated says whether a shortcut was made. A profile hidden to
+        the tray is launched again, which Electron hands to the running copy. The install is
+        resolved again when Claude.exe has gone after an update.
+    .PARAMETER Id
+        The profile id.
+    .PARAMETER Minimized
+        Ask for a minimized window. Best effort: Electron may ignore it.
+    .OUTPUTS
+        'focused' when the profile was already running, 'started' otherwise.
+#>
 function Start-ClaudeProfile {
     param([Parameter(Mandatory)][string]$Id, [switch]$Minimized)
 
@@ -1022,6 +1492,17 @@ function Start-ClaudeProfile {
 
 # The main process and every Claude.exe that descends from it (renderers, GPU, the
 # crash handler), found through parent ids.
+
+<#
+    .SYNOPSIS
+        Lists a Claude main process and every Claude.exe descended from it.
+    .DESCRIPTION
+        Walks parent process ids in a single WMI snapshot of the Claude.exe processes.
+    .PARAMETER MainProcessId
+        The main process.
+    .OUTPUTS
+        [int[]] process ids, the main one first.
+#>
 function Get-ClaudeProcessFamily {
     param([Parameter(Mandatory)][int]$MainProcessId)
     $all = @(Get-CimInstance Win32_Process -Filter "Name='Claude.exe'" -ErrorAction SilentlyContinue |
@@ -1048,6 +1529,23 @@ function Get-ClaudeProcessFamily {
 # its own, then ends it and whatever of its family is still there, and waits for them to
 # go. Returns the ids still running after that, which is empty unless Windows refused
 # (an elevated Claude, for one). Pure process work, so the tests can run it on a stand-in.
+
+<#
+    .SYNOPSIS
+        Ends a group of processes, giving the main one a chance to close first.
+    .DESCRIPTION
+        Asks the main process to close its main window and waits up to GraceSeconds for it
+        to exit, then force-stops every id in ProcessIds and waits up to 5 seconds for them
+        to go.
+    .PARAMETER ProcessIds
+        All the ids to end, the main one included.
+    .PARAMETER MainProcessId
+        The process whose window is closed politely first.
+    .PARAMETER GraceSeconds
+        How long to wait after the polite close. Default 3.
+    .OUTPUTS
+        [int[]] the ids still running afterwards; empty when all ended.
+#>
 function Stop-ProcessGroup {
     param([Parameter(Mandatory)][int[]]$ProcessIds, [Parameter(Mandatory)][int]$MainProcessId, [int]$GraceSeconds = 3)
     $main = Get-Process -Id $MainProcessId -ErrorAction SilentlyContinue
@@ -1070,6 +1568,20 @@ function Stop-ProcessGroup {
 # Ends one account's Claude. Returns 'closed', or 'not running'. Asked to close its
 # window, Claude only hides it to the tray, so after a polite close and a moment to flush
 # the process is ended, and its children follow it.
+
+<#
+    .SYNOPSIS
+        Closes one profile's Claude and ends its process family.
+    .DESCRIPTION
+        Throws when Windows will not end the main process (Claude running as administrator,
+        for one), because the profile's single-instance lock would stay held.
+    .PARAMETER Id
+        The profile id.
+    .PARAMETER GraceSeconds
+        Passed on to Stop-ProcessGroup. Default 3.
+    .OUTPUTS
+        'closed', or 'not running' when the profile was not open.
+#>
 function Stop-ClaudeProfile {
     param([Parameter(Mandatory)][string]$Id, [int]$GraceSeconds = 3)
     $path = Get-ProfilePath -Id $Id
@@ -1094,6 +1606,14 @@ $script:Palette = @(
     @(66, 133, 180), @(76, 150, 96), @(150, 96, 180), @(190, 80, 110),
     @(60, 150, 150), @(90, 110, 200), @(200, 150, 50), @(80, 86, 100))
 
+<#
+    .SYNOPSIS
+        Returns one badge colour from the palette.
+    .PARAMETER Index
+        Palette index; it wraps around past the end.
+    .OUTPUTS
+        [System.Drawing.Color]
+#>
 function Get-PaletteColor {
     param([Parameter(Mandatory)][int]$Index)
     $rgb = $script:Palette[$Index % $script:Palette.Count]
@@ -1102,6 +1622,18 @@ function Get-PaletteColor {
 
 # One setting's map of profile id to value, as a hashtable. Used for Colors, ChosenColors,
 # ProfileEnv and ProfileArgs, which all have that shape.
+
+<#
+    .SYNOPSIS
+        Reads a per-profile setting as a hashtable of profile id to value.
+    .DESCRIPTION
+        For settings shaped as { "<profile id>": value }: Colors, ChosenColors, ProfileEnv,
+        ProfileArgs and KeepRunning.
+    .PARAMETER Setting
+        Name of the setting in settings.json.
+    .OUTPUTS
+        [hashtable] keyed by profile id; empty when the setting is absent.
+#>
 function Get-ProfileMap {
     param([Parameter(Mandatory)][string]$Setting)
     $map = @{}
@@ -1110,6 +1642,18 @@ function Get-ProfileMap {
     return $map
 }
 
+<#
+    .SYNOPSIS
+        Sets or removes one profile's entry in a per-profile setting.
+    .DESCRIPTION
+        A $null value removes the entry. The whole map is written back with Set-Setting.
+    .PARAMETER Setting
+        Name of the setting in settings.json.
+    .PARAMETER Id
+        The profile id the entry belongs to.
+    .PARAMETER Value
+        The value to store, or $null to remove the entry.
+#>
 function Set-ProfileMapEntry {
     param([Parameter(Mandatory)][string]$Setting, [Parameter(Mandatory)][string]$Id, $Value)
     $map = Get-ProfileMap -Setting $Setting
@@ -1119,6 +1663,15 @@ function Set-ProfileMapEntry {
 
 # A colour the user picked in Edit, if any; otherwise -1. Kept apart from the automatic
 # assignment so an upgrade changes nobody's icon file names or taskbar identities.
+
+<#
+    .SYNOPSIS
+        Returns the colour the user picked for a profile in the Edit dialog.
+    .PARAMETER Id
+        The profile id.
+    .OUTPUTS
+        [int] a palette index, or -1 when none was picked.
+#>
 function Get-ProfileChosenColor {
     param([Parameter(Mandatory)][string]$Id)
     $chosen = Get-ProfileMap -Setting 'ChosenColors'
@@ -1126,11 +1679,31 @@ function Get-ProfileChosenColor {
     return -1
 }
 
+<#
+    .SYNOPSIS
+        Saves the colour picked for a profile in the ChosenColors setting.
+    .PARAMETER Id
+        The profile id.
+    .PARAMETER Index
+        Palette index; stored modulo the palette size.
+#>
 function Set-ProfileChosenColor {
     param([Parameter(Mandatory)][string]$Id, [int]$Index)
     Set-ProfileMapEntry -Setting 'ChosenColors' -Id $Id -Value ($Index % $script:Palette.Count)
 }
 
+<#
+    .SYNOPSIS
+        Returns a profile's badge colour as a palette index.
+    .DESCRIPTION
+        A picked colour wins. Otherwise the automatic colour from the Colors setting is
+        used; a profile without one is given the colour fewest existing profiles have (the
+        lowest index on a tie), and that is saved.
+    .PARAMETER Id
+        The profile id.
+    .OUTPUTS
+        [int] a palette index.
+#>
 function Get-ProfileColorIndex {
     param([Parameter(Mandatory)][string]$Id)
     $picked = Get-ProfileChosenColor -Id $Id
@@ -1142,7 +1715,12 @@ function Get-ProfileColorIndex {
     if (-not $assigned.ContainsKey($Id)) {
         $alive = @(Get-ProfileList -SkipStatus | ForEach-Object { $_.Id })
         $use = New-Object int[] $script:Palette.Count
-        foreach ($k in @($assigned.Keys)) { if ($alive -contains $k) { $use[$assigned[$k] % $script:Palette.Count]++ } }
+        # The colour each other profile shows: one picked in Edit counts instead of its assigned one.
+        $chosen = Get-ProfileMap -Setting 'ChosenColors'
+        foreach ($k in $alive) {
+            if ($chosen.ContainsKey($k)) { $use[[int]$chosen[$k] % $script:Palette.Count]++ }
+            elseif ($assigned.ContainsKey($k)) { $use[$assigned[$k] % $script:Palette.Count]++ }
+        }
         $pick = 0
         for ($i = 1; $i -lt $script:Palette.Count; $i++) { if ($use[$i] -lt $use[$pick]) { $pick = $i } }
         $assigned[$Id] = $pick
@@ -1151,6 +1729,14 @@ function Get-ProfileColorIndex {
     return ($assigned[$Id] % $script:Palette.Count)
 }
 
+<#
+    .SYNOPSIS
+        Returns a profile's badge colour.
+    .PARAMETER Id
+        The profile id.
+    .OUTPUTS
+        [System.Drawing.Color]
+#>
 function Get-ProfileColor {
     param([Parameter(Mandatory)][string]$Id)
     return (Get-PaletteColor -Index (Get-ProfileColorIndex -Id $Id))
@@ -1159,6 +1745,15 @@ function Get-ProfileColor {
 # The suffix a picked colour adds to the icon file name and the taskbar identity, so both
 # change with it (Explorer caches icons by path, Windows caches a button's icon per
 # identity). Nothing is added for the automatic colour.
+
+<#
+    .SYNOPSIS
+        Returns the suffix a picked colour adds to icon file names and taskbar identities.
+    .PARAMETER Id
+        The profile id.
+    .OUTPUTS
+        [string] '-c<index>' for a picked colour, empty for the automatic one.
+#>
 function Get-ProfileColorSuffix {
     param([Parameter(Mandatory)][string]$Id)
     $picked = Get-ProfileChosenColor -Id $Id
@@ -1166,6 +1761,17 @@ function Get-ProfileColorSuffix {
     return ''
 }
 
+<#
+    .SYNOPSIS
+        Picks the letter shown on a profile's badge.
+    .DESCRIPTION
+        The first letter or digit in the label, upper-cased; the first character when there
+        is none.
+    .PARAMETER Label
+        The profile's display name.
+    .OUTPUTS
+        [string] one character.
+#>
 function Get-BadgeLetter {
     param([string]$Label)
     $c = @($Label.ToCharArray() | Where-Object { [char]::IsLetterOrDigit($_) }) | Select-Object -First 1
@@ -1173,6 +1779,15 @@ function Get-BadgeLetter {
     return ([string]$c).ToUpperInvariant()
 }
 
+<#
+    .SYNOPSIS
+        Returns Claude's own icon as a bitmap, cached for the process.
+    .DESCRIPTION
+        Extracts the 256 px icon from Claude.exe, falling back to the file's associated icon
+        when that fails.
+    .OUTPUTS
+        [System.Drawing.Bitmap] shared by all callers; not to be disposed.
+#>
 function Get-ClaudeBaseBitmap {
     if ($script:BaseBitmap) { return $script:BaseBitmap }
     Initialize-Native
@@ -1188,6 +1803,21 @@ function Get-ClaudeBaseBitmap {
     return $script:BaseBitmap
 }
 
+<#
+    .SYNOPSIS
+        Draws Claude's icon at one size, with a coloured letter badge in the corner.
+    .DESCRIPTION
+        Without a letter only the plain icon is drawn. Below 24 px the badge circle is drawn
+        without its letter.
+    .PARAMETER Size
+        Width and height in pixels.
+    .PARAMETER Letter
+        The badge letter; empty for no badge.
+    .PARAMETER Color
+        The [System.Drawing.Color] of the badge circle.
+    .OUTPUTS
+        [System.Drawing.Bitmap] for the caller to dispose.
+#>
 function New-BadgedBitmap {
     param([Parameter(Mandatory)][int]$Size, [string]$Letter, $Color)
     $bmp = New-Object System.Drawing.Bitmap($Size, $Size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -1211,6 +1841,7 @@ function New-BadgedBitmap {
             $rect = New-Object System.Drawing.RectangleF([single]($Size - $d), [single]($Size - $d), [single]($d - $ring), [single]($d - $ring))
             $g.DrawString($Letter, $font, [System.Drawing.Brushes]::White, $rect, $fmt)
             $font.Dispose()
+            $fmt.Dispose()
         }
         $brush.Dispose()
     }
@@ -1218,6 +1849,14 @@ function New-BadgedBitmap {
     return $bmp
 }
 
+<#
+    .SYNOPSIS
+        Writes bitmaps to a .ico file as PNG-compressed frames.
+    .PARAMETER Frames
+        One bitmap per size.
+    .PARAMETER Path
+        The .ico file to write; an existing one is overwritten.
+#>
 function Save-IconFile {
     param([Parameter(Mandatory)][System.Drawing.Bitmap[]]$Frames, [Parameter(Mandatory)][string]$Path)
     # PNG-compressed frames, which every Windows version this supports can read.
@@ -1246,6 +1885,24 @@ function Save-IconFile {
     }
 }
 
+<#
+    .SYNOPSIS
+        Returns the .ico file for a profile, making it when needed.
+    .DESCRIPTION
+        Icons live in .switcher\icons as <id>-<letter>[-c<n>].ico (<id>.ico for Default,
+        which has no badge), so a rename or colour change gives a new path that Explorer has
+        not cached. When a file is made, the profile's older icons are deleted first. Frames
+        are 16, 24, 32, 48 and 256 px.
+    .PARAMETER Target
+        A profile object (Id, Name, IsDefault).
+    .PARAMETER Refresh
+        Make the file again even when it exists.
+    .PARAMETER Color
+        A badge colour to use instead of the profile's own (the Add account shortcut uses
+        green).
+    .OUTPUTS
+        [string] the path to the .ico file.
+#>
 function Get-ProfileIconPath {
     param([Parameter(Mandatory)]$Target, [switch]$Refresh, $Color)
     Initialize-Native
@@ -1283,7 +1940,8 @@ function Get-ProfileIconPath {
 
     Windows reads a group's icon once per identity and never again. The badge letter is
     therefore part of the identity: a rename that changes the letter moves the window to a
-    new identity, which brings the new icon with it. A profile's colour never changes.
+    new identity, which brings the new icon with it. So is a colour picked in Edit, for the
+    same reason (Get-ProfileColorSuffix); the automatically assigned colour never changes.
 
     Original idea and window identity code by Sukarth (Sukarth/Claude-Code-Desktop-Switcher).
 #>
@@ -1487,11 +2145,29 @@ namespace ClaudeSwitcher
 '@
 
 # Compiled in memory, only on the paths that tag a window or a shortcut.
+
+<#
+    .SYNOPSIS
+        Compiles the ClaudeSwitcher.TaskbarIdentity helper class, once per process.
+#>
 function Initialize-TaskbarIdentity {
     if ('ClaudeSwitcher.TaskbarIdentity' -as [type]) { return }
     Add-Type -TypeDefinition $script:TaskbarIdentitySource
 }
 
+<#
+    .SYNOPSIS
+        Builds the AppUserModelID that gives a profile's windows their own taskbar button.
+    .DESCRIPTION
+        The shape is ClaudeProfileSwitcher.Profile<readable id>.h<hash>.b<letter code>, plus
+        .c<n> for a picked colour. The readable part keeps up to 32 letters and digits of
+        the id; the first 10 hex digits of the id's SHA-256 keep it unique. The badge letter
+        and colour are included because Windows caches a group's icon per identity.
+    .PARAMETER Target
+        A profile object (Id, Name).
+    .OUTPUTS
+        [string]
+#>
 function Get-ProfileAumid {
     # Unique per profile (the readable part loses spaces and symbols, the hash does not) and
     # per badge letter. Letters only, digits and dots, well under the 128 character limit.
@@ -1505,6 +2181,16 @@ function Get-ProfileAumid {
     return ('ClaudeProfileSwitcher.Profile{0}.h{1}.b{2:x4}' -f $readable, $hash, $letter) + (Get-ProfileColorSuffix -Id $Target.Id).Replace('-', '.')
 }
 
+<#
+    .SYNOPSIS
+        Returns the command a pinned taskbar button runs to open the profile.
+    .DESCRIPTION
+        The same launcher command as the profile's shortcuts, with -Launch <id>.
+    .PARAMETER Target
+        A profile object.
+    .OUTPUTS
+        [string] the quoted executable followed by its arguments.
+#>
 function Get-ProfileRelaunchCommand {
     # What a pinned taskbar button runs: the same launcher as the profile's shortcuts.
     param([Parameter(Mandatory)]$Target)
@@ -1516,6 +2202,17 @@ function Get-ProfileRelaunchCommand {
 # so it must not be freed while any window may still use it. One per profile and letter.
 $script:IdentityIcons = @{}
 
+<#
+    .SYNOPSIS
+        Returns an icon handle for a profile's badged icon, for WM_SETICON.
+    .DESCRIPTION
+        Drawn at 256 px. Handles are cached in $script:IdentityIcons per profile, letter and
+        colour and never freed, because windows go on drawing with them.
+    .PARAMETER Target
+        A profile object (Id, Name).
+    .OUTPUTS
+        [IntPtr] an HICON.
+#>
 function Get-ProfileIconHandle {
     param([Parameter(Mandatory)]$Target)
     # Loads System.Drawing, which Get-ProfileColor needs: -Launch reaches here before
@@ -1535,6 +2232,24 @@ function Get-ProfileIconHandle {
 
 # Tags every window of one profile's process that lacks the profile's identity or icon.
 # Returns whether a visible window carries the identity now.
+
+<#
+    .SYNOPSIS
+        Gives a profile's Claude windows the profile's taskbar identity and icon.
+    .DESCRIPTION
+        Does nothing for Default. Every top-level Electron window of the process, hidden
+        ones included, that lacks the identity gets it (with relaunch command, name and icon
+        resource) and the icon, and a visible one has its taskbar button rebuilt. A window
+        that has the identity but another icon handle only gets the icon. Errors on a single
+        window are ignored.
+    .PARAMETER Target
+        A profile object.
+    .PARAMETER ProcessId
+        The profile's main Claude process.
+    .OUTPUTS
+        [bool] $true when a visible window carries the identity now; always $true for
+        Default.
+#>
 function Update-ProfileWindowIdentity {
     param([Parameter(Mandatory)]$Target, [Parameter(Mandatory)][int]$ProcessId)
     if ($Target.IsDefault) { return $true }
@@ -1560,6 +2275,13 @@ function Update-ProfileWindowIdentity {
     return $shown
 }
 
+<#
+    .SYNOPSIS
+        Tags the windows of every running profile other than Default.
+    .DESCRIPTION
+        Calls Update-ProfileWindowIdentity for each and ignores failures. Uses
+        Get-ProfileList, so it asks WMI.
+#>
 function Update-RunningProfileIdentity {
     foreach ($p in @(Get-ProfileList | Where-Object { $_.Pid -and -not $_.IsDefault })) {
         try { Update-ProfileWindowIdentity -Target $p -ProcessId $p.Pid | Out-Null } catch { }
@@ -1568,6 +2290,24 @@ function Update-RunningProfileIdentity {
 
 # Watches one launch for the window Claude is about to show. Polled every 150 ms by the
 # caller, so the window is usually tagged before its taskbar button exists.
+
+<#
+    .SYNOPSIS
+        Creates the state for watching one launch until its window can be tagged.
+    .DESCRIPTION
+        Also records whether this launch made the Start menu shortcut
+        ($script:ShortcutJustCreated); Step-IdentityWatch then rebuilds the button once more
+        a few seconds later.
+    .PARAMETER Target
+        The profile launched.
+    .PARAMETER Process
+        The started process, if known. Without it the process is looked up by profile
+        folder.
+    .PARAMETER Seconds
+        How long the watch lasts. Default 25.
+    .OUTPUTS
+        [pscustomobject] to pass to Step-IdentityWatch.
+#>
 function New-IdentityWatch {
     param([Parameter(Mandatory)]$Target, $Process, [int]$Seconds = 25)
     return [pscustomobject]@{
@@ -1584,6 +2324,22 @@ function New-IdentityWatch {
 
 # One poll. Returns $true when the watch is over: the window is tagged and showing, or
 # time ran out.
+
+<#
+    .SYNOPSIS
+        Runs one poll of an identity watch.
+    .DESCRIPTION
+        When the started process has exited (the launch was handed to a copy already
+        running), the profile's process is looked up through WMI, at most once a second. Its
+        windows are then tagged. When the watch made the Start menu shortcut, the taskbar
+        button is rebuilt once more about 5 seconds after the window shows, so it picks up
+        the shortcut's icon.
+    .PARAMETER Watch
+        The object from New-IdentityWatch; updated in place.
+    .OUTPUTS
+        [bool] $true when the watch is over: the window is tagged and showing, or time ran
+        out.
+#>
 function Step-IdentityWatch {
     param([Parameter(Mandatory)]$Watch)
     if ((Get-Date) -gt $Watch.Until) { return $true }
@@ -1611,10 +2367,24 @@ function Step-IdentityWatch {
 
 # ---------------------------------------------------------------- shortcuts --
 
+<#
+    .SYNOPSIS
+        Returns the current user's desktop and Start menu Programs folders.
+    .OUTPUTS
+        [string[]]
+#>
 function Get-ShortcutDirs {
     return @([Environment]::GetFolderPath('Desktop'), (Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs'))
 }
 
+<#
+    .SYNOPSIS
+        Returns the script that shortcuts and handlers should run.
+    .DESCRIPTION
+        The installed copy when it exists, otherwise this script.
+    .OUTPUTS
+        [string] the path.
+#>
 function Get-LauncherScript {
     # Shortcuts point at the installed copy when there is one, so moving or deleting
     # the folder the switcher was downloaded to cannot break them.
@@ -1624,6 +2394,12 @@ function Get-LauncherScript {
 
 $script:ShortcutStyles = @('headless', 'hidden', 'plain')
 
+<#
+    .SYNOPSIS
+        Returns the launcher style from the ShortcutStyle setting.
+    .OUTPUTS
+        'headless', 'hidden' or 'plain'; 'headless' when unset or unknown.
+#>
 function Get-ShortcutStyle {
     $style = [string](Get-Setting 'ShortcutStyle')
     if ($script:ShortcutStyles -contains $style) { return $style }
@@ -1639,6 +2415,23 @@ function Get-ShortcutStyle {
 #             installed copy, such as RemoteSigned (-Install unblocks the file).
 # Some antivirus products delete the first shape as a trojan pattern (issue #10); the
 # others exist for them. Returns Execute, Argument and, for a visible console, WindowStyle.
+
+<#
+    .SYNOPSIS
+        Builds the command that runs this script from a shortcut, task or handler.
+    .DESCRIPTION
+        headless runs conhost --headless powershell on Windows 10 1809 (build 17763) and
+        later when conhost.exe exists, and falls back to the hidden shape otherwise. hidden
+        runs powershell -WindowStyle Hidden. plain is hidden without -ExecutionPolicy
+        Bypass. All add -NoProfile -File with Get-LauncherScript.
+    .PARAMETER ScriptArgs
+        Arguments for this script, already quoted.
+    .PARAMETER Visible
+        For a window the user should see. Outside the headless shape, -WindowStyle Hidden is
+        left out and a minimized console (WindowStyle 7) is asked for instead.
+    .OUTPUTS
+        A hashtable with Execute, Argument and WindowStyle ($null unless Visible applies).
+#>
 function Get-LauncherCommand {
     param([string]$ScriptArgs, [switch]$Visible)
     $ps      = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -1653,6 +2446,19 @@ function Get-LauncherCommand {
     return @{ Execute = $ps; Argument = "-WindowStyle Hidden $cmd"; WindowStyle = $null }
 }
 
+<#
+    .SYNOPSIS
+        Points a shortcut at the launcher command.
+    .DESCRIPTION
+        Sets the shortcut's TargetPath and Arguments, and its WindowStyle when the command
+        has one.
+    .PARAMETER Link
+        A WScript.Shell shortcut object.
+    .PARAMETER ScriptArgs
+        Arguments for this script.
+    .PARAMETER Window
+        Use the visible-window shape (Get-LauncherCommand -Visible).
+#>
 function Set-LauncherTarget {
     param([Parameter(Mandatory)]$Link, [string]$ScriptArgs, [switch]$Window)
     $cmd = Get-LauncherCommand -ScriptArgs $ScriptArgs -Visible:$Window
@@ -1661,6 +2467,22 @@ function Set-LauncherTarget {
     if ($cmd.WindowStyle) { $Link.WindowStyle = $cmd.WindowStyle }
 }
 
+<#
+    .SYNOPSIS
+        Creates or replaces a profile's 'Claude - <name>.lnk' shortcut.
+    .DESCRIPTION
+        Default on the Store build opens shell:AppsFolder through explorer.exe. Every other
+        profile runs this script with -Launch <id>, so Claude.exe is found at click time and
+        an open profile is brought forward. The icon is the profile's badged .ico. Profiles
+        other than Default also get their AppUserModelID on the shortcut, so a pinned copy
+        shares the window's taskbar button; a failure there is ignored.
+    .PARAMETER Target
+        A profile object.
+    .PARAMETER Directory
+        The folder to create it in; created when missing.
+    .OUTPUTS
+        [string] the shortcut's full path.
+#>
 function New-ProfileShortcut {
     param(
         [Parameter(Mandatory)]$Target,
@@ -1696,6 +2518,14 @@ function New-ProfileShortcut {
     return $link.FullName
 }
 
+<#
+    .SYNOPSIS
+        Deletes a profile's shortcuts from the desktop and Start menu.
+    .PARAMETER Label
+        The display name the shortcuts are named after.
+    .OUTPUTS
+        The paths of the shortcuts deleted.
+#>
 function Remove-ProfileShortcuts {
     param([Parameter(Mandatory)][string]$Label)
     foreach ($dir in Get-ShortcutDirs) {
@@ -1704,6 +2534,20 @@ function Remove-ProfileShortcuts {
     }
 }
 
+<#
+    .SYNOPSIS
+        Creates the shortcut that opens the switcher window.
+    .DESCRIPTION
+        It uses the visible launcher shape and Default's icon.
+    .PARAMETER Directory
+        The folder to create it in; created when missing.
+    .PARAMETER FileName
+        The shortcut's file name. Default 'Claude Profile Switcher.lnk'.
+    .PARAMETER StartInTray
+        Add -Tray, for the Startup folder.
+    .OUTPUTS
+        [string] the shortcut's full path.
+#>
 function New-SwitcherShortcut {
     param([Parameter(Mandatory)][string]$Directory, [string]$FileName = 'Claude Profile Switcher.lnk', [switch]$StartInTray)
     if (-not (Test-Path -LiteralPath $Directory)) {
@@ -1720,6 +2564,16 @@ function New-SwitcherShortcut {
     return $link.FullName
 }
 
+<#
+    .SYNOPSIS
+        Creates the 'Claude - Add account' shortcut, which runs -AddAccount.
+    .DESCRIPTION
+        Its icon is Claude's with a green '+' badge.
+    .PARAMETER Directory
+        The folder to create it in; created when missing.
+    .OUTPUTS
+        [string] the shortcut's full path.
+#>
 function New-AddAccountShortcut {
     param([Parameter(Mandatory)][string]$Directory)
     Initialize-Native
@@ -1736,16 +2590,44 @@ function New-AddAccountShortcut {
     return $link.FullName
 }
 
+<#
+    .SYNOPSIS
+        Opens the switcher window in a new process.
+    .DESCRIPTION
+        Uses the visible launcher shape; a console that is not headless starts minimized.
+#>
 function Start-SwitcherWindow {
     $cmd = Get-LauncherCommand -Visible
     if ($cmd.WindowStyle) { Start-Process -FilePath $cmd.Execute -ArgumentList $cmd.Argument -WindowStyle Minimized }
     else { Start-Process -FilePath $cmd.Execute -ArgumentList $cmd.Argument }
 }
 
+<#
+    .SYNOPSIS
+        Returns where the 'Start with Windows' shortcut goes in the Startup folder.
+    .DESCRIPTION
+        Only the path; whether the file exists is up to the caller to check.
+    .OUTPUTS
+        [string]
+#>
 function Get-StartupShortcutPath {
     return (Join-Path ([Environment]::GetFolderPath('Startup')) 'Claude Profile Switcher.lnk')
 }
 
+<#
+    .SYNOPSIS
+        Changes a profile's display name and remakes its shortcuts under the new name.
+    .DESCRIPTION
+        The folder and id stay the same. Shortcuts named after the old label are deleted and
+        made again in the same folders. Throws the Test-ProfileName message when the name is
+        refused.
+    .PARAMETER Target
+        The profile object.
+    .PARAMETER NewName
+        The new display name.
+    .OUTPUTS
+        The updated profile object.
+#>
 function Rename-ClaudeProfile {
     param([Parameter(Mandatory)]$Target, [Parameter(Mandatory)][string]$NewName)
     $err = Test-ProfileName -Name $NewName -ExceptId $Target.Id
@@ -1758,6 +2640,18 @@ function Rename-ClaudeProfile {
     return $renamed
 }
 
+<#
+    .SYNOPSIS
+        Deletes a profile's folder, shortcuts, icons and settings.
+    .DESCRIPTION
+        Refuses Default, a running profile, and any path that is not one of the switcher's
+        own profile folders (ClaudeProfile-<id> under %LOCALAPPDATA%, or <id> under
+        ClaudeProfiles). Also removes the junction at the old place, the label, and the
+        ChosenColors, ProfileEnv, ProfileArgs and KeepRunning entries, then brings the
+        watchdog task in line. The automatic Colors entry is kept.
+    .PARAMETER Target
+        The profile object.
+#>
 function Remove-ClaudeProfile {
     param([Parameter(Mandatory)]$Target)
     if ($Target.IsDefault) { throw 'The Default profile cannot be deleted.' }
@@ -1774,6 +2668,22 @@ function Remove-ClaudeProfile {
         throw "Close the '$($Target.Name)' window before deleting it."
     }
     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+    # The Store build can keep part of a profile in the package's LocalCache, its sign-in
+    # included (see Get-ProfileDataPath). Left there, the next account given this name, which
+    # Add account reuses, would find it again. Both places are cleared: the current one, and
+    # the old ClaudeProfiles\<id> one that Move-LegacyProfileFolder leaves when it cannot move
+    # it (the Id was checked above: no dots in front, no separators).
+    if ($script:ClaudeApp.Kind -eq 'Msix') {
+        $cacheLocal = Join-Path (Get-PackageCachePath) 'Local'
+        $redirectedParts = @((Join-Path $cacheLocal ($script:ProfileDirPrefix + $Target.Id)), (Join-Path $cacheLocal "ClaudeProfiles\$($Target.Id)"))
+        $localPrefix = $env:LOCALAPPDATA.TrimEnd('\') + '\'
+        if ($path.StartsWith($localPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            $redirectedParts += Join-Path $cacheLocal $path.Substring($localPrefix.Length)
+        }
+        foreach ($redirected in ($redirectedParts | Select-Object -Unique)) {
+            if (Test-Path -LiteralPath $redirected) { Remove-Item -LiteralPath $redirected -Recurse -Force }
+        }
+    }
     # Takes the junction at the old place with it (Directory.Delete leaves its target alone).
     $link = Join-Path $script:ProfileRoot $Target.Id
     if (Test-Junction $link) { [IO.Directory]::Delete($link, $false) }
@@ -1786,6 +2696,18 @@ function Remove-ClaudeProfile {
     try { Sync-Watchdog } catch { }
 }
 
+<#
+    .SYNOPSIS
+        Installs the switcher for the current user and refreshes its shortcuts.
+    .DESCRIPTION
+        Copies this script to .switcher\ClaudeSwitcher.ps1 (unless it is running from there)
+        and unblocks it, creates the switcher shortcut on the desktop and in the Start menu
+        and the Add account shortcut in the Start menu, remakes the Startup shortcut if
+        there is one, and remakes any profile shortcuts already on the desktop or in the
+        Start menu so they point at the installed copy.
+    .OUTPUTS
+        The paths of the shortcuts made, apart from the Startup one.
+#>
 function Install-Switcher {
     New-Item -ItemType Directory -Force -Path $script:SwitcherHome | Out-Null
     if ($script:ScriptPath -ne $script:InstalledScript) {
@@ -1831,6 +2753,14 @@ $script:WatchdogStatePath = Join-Path $script:SwitcherHome 'watchdog-state.json'
 $script:UserQuitMarkers    = @('beforeQuit: handler fired', 'willQuit: handler fired')
 $script:ForcedCloseMarkers = @('Windows session ending', 'going down for update', 'beforeQuitForUpdate', '[stealth-update]')
 
+<#
+    .SYNOPSIS
+        Appends a timestamped line to watchdog.log.
+    .DESCRIPTION
+        The log is deleted and started over once it passes 100 KB. Any failure is ignored.
+    .PARAMETER Message
+        The text to log.
+#>
 function Write-WatchdogLog {
     param([string]$Message)
     try {
@@ -1844,6 +2774,18 @@ function Write-WatchdogLog {
 
 # 'forced', 'user' or 'unknown', from the tail of an account's main.log, newest line
 # first. No recognisable line at all means leave the account alone.
+
+<#
+    .SYNOPSIS
+        Tells from the end of a profile's main.log how Claude last closed.
+    .DESCRIPTION
+        Reads the lines newest first. The first line holding a user-quit marker gives
+        'user'; one holding a forced-close marker (session end or update) gives 'forced'.
+    .PARAMETER LogTail
+        The last lines of main.log, oldest first.
+    .OUTPUTS
+        'forced', 'user' or 'unknown'.
+#>
 function Get-ClaudeExitKind {
     param([string[]]$LogTail)
     for ($i = $LogTail.Count - 1; $i -ge 0; $i--) {
@@ -1854,6 +2796,19 @@ function Get-ClaudeExitKind {
     return 'unknown'
 }
 
+<#
+    .SYNOPSIS
+        Reads the last lines of a profile's logs\main.log.
+    .DESCRIPTION
+        The log is looked for under Get-ProfileDataPath, so the Store build's redirected
+        copy is used.
+    .PARAMETER Target
+        A profile object.
+    .PARAMETER Lines
+        How many lines to read. Default 40.
+    .OUTPUTS
+        [string[]] the lines; empty when there is no log.
+#>
 function Get-ProfileLogTail {
     param([Parameter(Mandatory)]$Target, [int]$Lines = 40)
     $log = Join-Path (Get-ProfileDataPath -Target $Target) 'logs\main.log'
@@ -1861,12 +2816,25 @@ function Get-ProfileLogTail {
     return @(Get-Content -LiteralPath $log -Tail $Lines -ErrorAction SilentlyContinue)
 }
 
+<#
+    .SYNOPSIS
+        Returns the profiles marked to be kept running.
+    .OUTPUTS
+        [hashtable] of profile id to $true, for KeepRunning entries that are exactly $true.
+#>
 function Get-KeptProfiles {
     $kept = @{}
     foreach ($e in (Get-ProfileMap -Setting 'KeepRunning').GetEnumerator()) { if ($e.Value -eq $true) { $kept[$e.Key] = $true } }
     return $kept
 }
 
+<#
+    .SYNOPSIS
+        Reads when the watchdog last reopened each profile.
+    .OUTPUTS
+        [hashtable] of profile id to an ISO 8601 time string; empty when watchdog-state.json
+        is missing or unreadable.
+#>
 function Get-WatchdogState {
     $state = @{}
     if (Test-Path -LiteralPath $script:WatchdogStatePath) {
@@ -1875,6 +2843,12 @@ function Get-WatchdogState {
     return $state
 }
 
+<#
+    .SYNOPSIS
+        Saves the watchdog's reopen times to watchdog-state.json.
+    .PARAMETER State
+        Profile id to reopen time, as from Get-WatchdogState.
+#>
 function Set-WatchdogState {
     param([hashtable]$State)
     New-Item -ItemType Directory -Force -Path $script:SwitcherHome | Out-Null
@@ -1883,6 +2857,29 @@ function Set-WatchdogState {
 
 # Which kept accounts to reopen now: closed, by a forced close, and not reopened in the
 # last CooldownMinutes already. Pure, so the tests can feed it cases.
+
+<#
+    .SYNOPSIS
+        Chooses which kept profiles the watchdog should reopen now.
+    .DESCRIPTION
+        A profile qualifies when it is kept, not running, its exit kind is 'forced', and it
+        was not reopened within the cooldown. A reopen time that cannot be read does not
+        hold it back. No I/O, so tests can feed it cases.
+    .PARAMETER Profiles
+        Profile objects (Id, Pid).
+    .PARAMETER Kept
+        From Get-KeptProfiles.
+    .PARAMETER ExitKinds
+        Profile id to 'forced', 'user' or 'unknown'.
+    .PARAMETER LastReopened
+        From Get-WatchdogState.
+    .PARAMETER Now
+        The current time.
+    .PARAMETER CooldownMinutes
+        Minimum minutes between two reopens of one profile. Default 10.
+    .OUTPUTS
+        The profile objects to reopen.
+#>
 function Select-WatchdogTargets {
     param([object[]]$Profiles, [hashtable]$Kept, [hashtable]$ExitKinds, [hashtable]$LastReopened, [datetime]$Now, [int]$CooldownMinutes = 10)
     $targets = @()
@@ -1900,6 +2897,16 @@ function Select-WatchdogTargets {
 
 # The Store package mid-update (its status is not Ok), or an exe that appeared in the
 # last minute: the app is still settling and bringing Default back itself. Wait.
+
+<#
+    .SYNOPSIS
+        Tells whether Claude looks to be in the middle of an update.
+    .DESCRIPTION
+        True when the Store package's status is not Ok, or when Claude.exe was created less
+        than 60 seconds ago.
+    .OUTPUTS
+        [bool]
+#>
 function Test-ClaudeUpdating {
     if ($script:ClaudeApp.Kind -eq 'Msix') {
         $pkg = Get-AppxPackage -Name 'Claude' -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -1910,6 +2917,18 @@ function Test-ClaudeUpdating {
 }
 
 # One pass. Returns the names reopened.
+
+<#
+    .SYNOPSIS
+        Runs one watchdog pass: reopens kept profiles that an update, logoff or restart
+        closed.
+    .DESCRIPTION
+        Does nothing when no profile is kept or Claude is updating. Each chosen profile is
+        started minimized, its time saved in watchdog-state.json and the reopen logged, with
+        3 seconds between profiles. Failures are logged, not thrown.
+    .OUTPUTS
+        The names of the profiles reopened.
+#>
 function Invoke-Watchdog {
     $kept = Get-KeptProfiles
     if (-not $kept.Count) { return @() }
@@ -1980,6 +2999,25 @@ function Sync-Watchdog {
 
 # Undoes everything the switcher put outside its profiles. Returns one line per thing
 # done. Accounts and settings.json stay unless RemoveProfiles asks for them to go.
+
+<#
+    .SYNOPSIS
+        Removes what the switcher put outside its profile folders.
+    .DESCRIPTION
+        Turns sign-in routing off and restores Claude's claude:// handler as far as Windows
+        allows: while Windows still has the router picked as the default app for claude://,
+        that registration is kept, and the choice has to be changed back in Settings >
+        Default apps. It also removes the watchdog
+        task, the switcher, Add account and profile shortcuts, and the .switcher folder
+        (installed copy, icons, logs). Profiles and settings.json are kept unless
+        RemoveProfiles is given. Failures to restore routing, remove the task or delete a
+        profile are reported in the result rather than thrown.
+    .PARAMETER RemoveProfiles
+        Also delete every profile but Default (open ones are kept and reported),
+        settings.json, the error log, and the ClaudeProfiles folder when it is then empty.
+    .OUTPUTS
+        A list of strings, one per thing done.
+#>
 function Uninstall-Switcher {
     param([switch]$RemoveProfiles)
     $done = New-Object System.Collections.Generic.List[string]
@@ -2004,6 +3042,11 @@ function Uninstall-Switcher {
             try { Remove-ClaudeProfile -Target $p; $done.Add("deleted the account '$($p.Name)' and its folder") }
             catch { $done.Add("kept '$($p.Name)': $($_.Exception.Message)") }
         }
+        # Deleting an account runs Sync-Watchdog, which makes the task again while another
+        # account (Default, say) is still marked to keep running. Take it away again, and
+        # say so if that fails: the task would point at the script removed below.
+        try { if (Test-WatchdogInstalled) { Remove-Watchdog } }
+        catch { $done.Add("could not remove the watchdog task: $($_.Exception.Message)") }
     }
     # The switcher's own folder holds the installed copy, which may be this very script.
     # Windows can delete a script that is running, but not a folder that is some process's
@@ -2027,12 +3070,38 @@ function Uninstall-Switcher {
 
 # Replaces the Windows user name in a block of text, the one thing in paths that
 # identifies a reporter (the issue templates ask for that).
+
+<#
+    .SYNOPSIS
+        Replaces the Windows user name in a block of text with <user>.
+    .DESCRIPTION
+        Case-insensitive, anywhere in the text. The text comes back unchanged when USERNAME
+        is not set.
+    .PARAMETER Text
+        The text to clean.
+    .OUTPUTS
+        [string]
+#>
 function Hide-UserName {
     param([string]$Text)
-    if (-not $env:USERNAME) { return $Text }
-    return ($Text -replace ('(?i)' + [regex]::Escape($env:USERNAME)), '<user>')
+    # The profile folder's name too: it keeps the old name after an account is renamed, and
+    # can differ from it from the start. Longest first, so neither leaves part of the other.
+    $names = @($env:USERNAME, $(if ($env:USERPROFILE) { Split-Path $env:USERPROFILE -Leaf })) |
+             Where-Object { $_ } | Sort-Object { $_.Length } -Descending
+    foreach ($n in $names) { $Text = $Text -replace ('(?i)' + [regex]::Escape($n)), '<user>' }
+    return $Text
 }
 
+<#
+    .SYNOPSIS
+        Returns the last lines of a log file, indented, for the diagnostics report.
+    .PARAMETER Path
+        The log file.
+    .PARAMETER Lines
+        How many lines. Default 5.
+    .OUTPUTS
+        [string[]] the lines; a single '(no <file name>)' line when the file does not exist.
+#>
 function Get-LogTailText {
     param([Parameter(Mandatory)][string]$Path, [int]$Lines = 5)
     if (-not (Test-Path -LiteralPath $Path)) { return @("  (no $(Split-Path $Path -Leaf))") }
@@ -2040,6 +3109,18 @@ function Get-LogTailText {
 }
 
 # What a bug report needs, in one block.
+
+<#
+    .SYNOPSIS
+        Builds the -Doctor report.
+    .DESCRIPTION
+        Lists the switcher, Windows and PowerShell versions, the Claude install (or why none
+        was found), the script paths, shortcut style, sign-in routing, OpenLinksIn, watchdog
+        and update state, one line per account, and the last lines of the error, router,
+        update and watchdog logs. The user name is replaced with <user>.
+    .OUTPUTS
+        [string] the report, lines separated by CRLF.
+#>
 function Get-Diagnostics {
     $out = New-Object System.Collections.Generic.List[string]
     $out.Add("Claude Profile Switcher $($script:SwitcherVersion)")
@@ -2088,6 +3169,18 @@ function Get-Diagnostics {
     store, under the account and organisation that profile is signed in to.
 #>
 
+<#
+    .SYNOPSIS
+        Returns the first non-blank string property of an object, trying the names in order.
+    .DESCRIPTION
+        Properties that are not strings are passed over.
+    .PARAMETER Object
+        Any object, typically parsed JSON; $null gives $null.
+    .PARAMETER Names
+        Property names to try.
+    .OUTPUTS
+        [string] the value, trimmed, or $null.
+#>
 function Get-FirstValue {
     param($Object, [string[]]$Names)
     if (-not $Object) { return $null }
@@ -2098,6 +3191,18 @@ function Get-FirstValue {
     return $null
 }
 
+<#
+    .SYNOPSIS
+        Returns a profile's claude-code-sessions folder.
+    .DESCRIPTION
+        On the Store build, for a profile under %LOCALAPPDATA%, the redirected folder in the
+        package's LocalCache\Local is returned when it exists. Otherwise it is the folder
+        inside the profile's own path, which may not exist.
+    .PARAMETER TargetProfile
+        A profile object.
+    .OUTPUTS
+        [string] the folder path.
+#>
 function Get-CodeSessionRoot {
     param([Parameter(Mandatory)]$TargetProfile)
     $root = Join-Path $TargetProfile.Path 'claude-code-sessions'
@@ -2114,6 +3219,20 @@ function Get-CodeSessionRoot {
     return $root
 }
 
+<#
+    .SYNOPSIS
+        Lists the Claude Code chats stored in a profile.
+    .DESCRIPTION
+        Reads every <account>\<organisation>\local_*.json under the session root. The title
+        is the first of title, name, summary, customTitle or displayName, else 'Chat <id
+        prefix>'. The folder is the last part of cwd (or a similar field), or '(no folder)'
+        for a scratch workspace. A chat present under several accounts is listed once, as
+        its most recently written copy.
+    .PARAMETER Source
+        A profile object.
+    .OUTPUTS
+        Objects with File, Account, Org, Title, Folder and Updated, newest first.
+#>
 function Get-CodeSessions {
     param([Parameter(Mandatory)]$Source)
     $root = Get-CodeSessionRoot -TargetProfile $Source
@@ -2144,6 +3263,17 @@ function Get-CodeSessions {
     return @($found.Values | Sort-Object Updated -Descending)
 }
 
+<#
+    .SYNOPSIS
+        Finds the folder a profile's Claude Code chats are written to now.
+    .DESCRIPTION
+        The most recently written <account>\<organisation> folder under its session root,
+        which belongs to the account signed in now.
+    .PARAMETER Target
+        A profile object.
+    .OUTPUTS
+        [System.IO.DirectoryInfo], or $null when the profile has no session folder yet.
+#>
 function Get-CodeSessionStore {
     param([Parameter(Mandatory)]$Target)
     $root = Get-CodeSessionRoot -TargetProfile $Target
@@ -2155,6 +3285,21 @@ function Get-CodeSessionStore {
 }
 
 # Returns 'copied' or 'exists'.
+
+<#
+    .SYNOPSIS
+        Copies one chat's session file into another profile's store.
+    .DESCRIPTION
+        JSON string values that equal the source account or organisation id are replaced
+        with the target's. A file of the same name already there is left alone. Written as
+        UTF-8 without a BOM.
+    .PARAMETER Session
+        A chat from Get-CodeSessions.
+    .PARAMETER Store
+        The target folder from Get-CodeSessionStore.
+    .OUTPUTS
+        'copied', or 'exists' when the target already has that chat.
+#>
 function Copy-CodeSession {
     param([Parameter(Mandatory)]$Session, [Parameter(Mandatory)]$Store)
     $dest = Join-Path $Store.FullName $Session.File.Name
@@ -2172,6 +3317,19 @@ function Copy-CodeSession {
 
 # ------------------------------------------------------------------- layout --
 
+<#
+    .SYNOPSIS
+        Moves profiles from %LOCALAPPDATA%\ClaudeProfiles\<id> to
+        %LOCALAPPDATA%\ClaudeProfile-<id>.
+    .DESCRIPTION
+        Runs at start-up. Dot-folders, junctions and running profiles are skipped. An
+        existing target is replaced only when it holds no files. After a move a junction is
+        left at the old place, and on the Store build the profile's part of the package's
+        LocalCache\Local moves along. A profile folder that could not move is logged to
+        switcher-error.log and tried again on a later run; a running one is skipped without a
+        log line and tried again too. A LocalCache part that could not move is logged but not
+        retried, because the folder itself has moved and its old place is now a junction.
+#>
 function Move-LegacyProfileFolder {
     # Profiles used to live in %LOCALAPPDATA%\ClaudeProfiles\<id>, where Cowork's VM never
     # starts (see Get-ProfilePath). Each moves to its new place once. Same volume, so the
@@ -2270,8 +3428,23 @@ $script:PendingSignInPath = Join-Path $script:SwitcherHome 'pending-sign-in.json
 $script:HandlerBackupPath = Join-Path $script:SwitcherHome 'claude-handler-backup.json'
 # $script:RouterLogPath is set near the top, where a link arriving with other parameters is refused.
 
+<#
+    .SYNOPSIS
+        Tells whether the user has turned sign-in routing on.
+    .OUTPUTS
+        [bool] $true only when the SignInRouting setting is exactly $true.
+#>
 function Test-SignInRoutingOn { return ((Get-Setting 'SignInRouting') -eq $true) }
 
+<#
+    .SYNOPSIS
+        Appends a timestamped line to sign-in-router.log.
+    .DESCRIPTION
+        The log is deleted and started over once it passes 100 KB. Any failure is ignored.
+        Callers never log a link itself.
+    .PARAMETER Message
+        The text to log.
+#>
 function Write-RouterLog {
     param([string]$Message)
     try {
@@ -2284,6 +3457,18 @@ function Write-RouterLog {
     } catch { }
 }
 
+<#
+    .SYNOPSIS
+        Checks that a link is safe to put in Claude's command line.
+    .DESCRIPTION
+        Accepts only claude:// (case-sensitive) followed by characters RFC 3986 allows in a
+        URI, at most 2048 characters in all, so no quote, backslash, space or control
+        character gets through.
+    .PARAMETER Link
+        The untrusted link.
+    .OUTPUTS
+        [bool]
+#>
 function Test-SafeLink {
     # The link arrives from the browser through the shell, so it is untrusted, and it ends
     # up inside a command line for Claude.exe. Windows PowerShell 5.1 cannot pass an
@@ -2297,6 +3482,17 @@ function Test-SafeLink {
     return ($Link -cmatch "^claude://[A-Za-z0-9._~:/?#\[\]@!\$&'()*+,;=%-]*\z")
 }
 
+<#
+    .SYNOPSIS
+        Tells whether a claude:// link is the end of a browser sign-in.
+    .DESCRIPTION
+        Matches claude://login/... and claude://claude.ai/sso-callback followed by /, ?, #
+        or nothing.
+    .PARAMETER Link
+        The link to check.
+    .OUTPUTS
+        [bool]
+#>
 function Test-SignInLink {
     # Two shapes: claude://login/... on older builds, and claude://claude.ai/sso-callback?...
     # on current ones (Store 2.7032). The boundary after sso-callback keeps a link such as
@@ -2305,6 +3501,18 @@ function Test-SignInLink {
     return ($Link -match '^claude://(login/|claude\.ai/sso-callback(?:[/?#]|\z))')
 }
 
+<#
+    .SYNOPSIS
+        Returns where Claude actually writes a profile's files.
+    .DESCRIPTION
+        On the Store build, for a profile other than Default whose folder is under
+        %LOCALAPPDATA%, that is the redirected copy in the package's LocalCache\Local when
+        it has a config.json. Otherwise it is the profile's own path.
+    .PARAMETER Target
+        A profile object; its Path and IsDefault are used.
+    .OUTPUTS
+        [string] the folder path.
+#>
 function Get-ProfileDataPath {
     # Where Claude actually writes a profile's files. On the Store build, writes under
     # %LOCALAPPDATA% are redirected into the package's LocalCache (see Get-CodeSessionRoot).
@@ -2319,6 +3527,17 @@ function Get-ProfileDataPath {
     return $Target.Path
 }
 
+<#
+    .SYNOPSIS
+        Tells from a profile's config.json whether it is signed in.
+    .DESCRIPTION
+        Uses windowSizeWasSignedIn when present, otherwise whether oauth:tokenCacheV2 is
+        longer than 100 characters. Only the key and the value's length are looked at.
+    .PARAMETER Path
+        The profile's data folder (see Get-ProfileDataPath).
+    .OUTPUTS
+        $true or $false; $null when there is no config.json or it cannot be read.
+#>
 function Test-ProfileSignedIn {
     # $true or $false, or $null when there is no config.json to read yet. Observed on a
     # real install: signing out flips windowSizeWasSignedIn to false and shrinks
@@ -2336,6 +3555,16 @@ function Test-ProfileSignedIn {
     } catch { return $null }
 }
 
+<#
+    .SYNOPSIS
+        Records that a profile is expecting the next sign-in.
+    .DESCRIPTION
+        Writes pending-sign-in.json with the profile id and an expiry time.
+    .PARAMETER Id
+        The profile id.
+    .PARAMETER Minutes
+        How long the marker stays valid. Default 15.
+#>
 function Set-PendingSignIn {
     param([Parameter(Mandatory)][string]$Id, [int]$Minutes = 15)
     New-Item -ItemType Directory -Force -Path (Split-Path $script:PendingSignInPath -Parent) | Out-Null
@@ -2343,8 +3572,20 @@ function Set-PendingSignIn {
         ConvertTo-Json | Set-Content -LiteralPath $script:PendingSignInPath -Encoding UTF8
 }
 
+<#
+    .SYNOPSIS
+        Deletes the pending sign-in marker, if there is one.
+#>
 function Clear-PendingSignIn { Remove-Item -LiteralPath $script:PendingSignInPath -Force -ErrorAction SilentlyContinue }
 
+<#
+    .SYNOPSIS
+        Returns the profile waiting for a sign-in, while its marker has not expired.
+    .DESCRIPTION
+        An expired or unreadable marker is deleted.
+    .OUTPUTS
+        [string] the profile id, or $null.
+#>
 function Get-PendingSignIn {
     if (-not (Test-Path -LiteralPath $script:PendingSignInPath)) { return $null }
     try {
@@ -2355,6 +3596,22 @@ function Get-PendingSignIn {
 }
 
 # Returns the profile a sign-in link belongs to and why, or $null to leave it to Default.
+
+<#
+    .SYNOPSIS
+        Chooses the profile a sign-in link should go to.
+    .DESCRIPTION
+        In order: the pending profile, the only open profile that is signed out, then the
+        open profile whose window was in front most recently. Default is never chosen here.
+    .PARAMETER Profiles
+        Profile objects with Id, IsDefault, Pid and SignedIn.
+    .PARAMETER PendingId
+        From Get-PendingSignIn.
+    .PARAMETER FrontmostPid
+        From Get-FrontmostPid; 0 for none.
+    .OUTPUTS
+        [pscustomobject] with Target and Reason, or $null to leave the link to Default.
+#>
 function Select-SignInTarget {
     param([object[]]$Profiles, [string]$PendingId, [int]$FrontmostPid)
     if ($PendingId) {
@@ -2371,6 +3628,17 @@ function Select-SignInTarget {
     return $null
 }
 
+<#
+    .SYNOPSIS
+        Finds which of the given processes owns the top-most visible window.
+    .DESCRIPTION
+        Walks top-level windows front to back (at most 10000) and stops at the first
+        visible, unowned window with a title that belongs to one of the processes.
+    .PARAMETER ProcessIds
+        The processes to look for.
+    .OUTPUTS
+        [int] the process id, or 0 when none has such a window.
+#>
 function Get-FrontmostPid {
     # Top-level windows are enumerated front to back, so the first visible, unowned, titled
     # one belonging to these processes is the one used most recently. The browser is in
@@ -2392,6 +3660,18 @@ function Get-FrontmostPid {
     return 0
 }
 
+<#
+    .SYNOPSIS
+        Starts Claude with a claude:// link, in a given profile or in Default.
+    .DESCRIPTION
+        If the profile is already open, Electron hands the link to its window. The link must
+        already have passed Test-SafeLink. The started process is kept in
+        $script:LaunchedProcess.
+    .PARAMETER Link
+        The link to open.
+    .PARAMETER Target
+        A profile object; $null or Default uses Claude's own folder.
+#>
 function Start-ClaudeWithLink {
     # Only ever called with a link Test-SafeLink accepted, because it is embedded in a
     # command line. If the profile is already open, Electron's single instance lock hands
@@ -2406,6 +3686,16 @@ function Start-ClaudeWithLink {
 
 # Where a claude:// link that is not a sign-in goes while routing is on: the account the
 # OpenLinksIn setting names, or Default ($null) when it is unset or no longer exists.
+
+<#
+    .SYNOPSIS
+        Returns the profile that claude:// links other than sign-ins open in.
+    .DESCRIPTION
+        Read from the OpenLinksIn setting.
+    .OUTPUTS
+        A profile object, or $null for Default (unset, set to Default, or naming a profile
+        that no longer exists).
+#>
 function Get-OtherLinkTarget {
     $id = [string](Get-Setting 'OpenLinksIn')
     if (-not $id -or $id -eq $script:DefaultName) { return $null }
@@ -2417,6 +3707,16 @@ function Get-OtherLinkTarget {
 # After a link started an account's Claude: gives the new window the account's taskbar
 # identity, as -Launch does. Over almost at once when the window is already tagged, or
 # when the launch was handed to a copy that was already open.
+
+<#
+    .SYNOPSIS
+        Waits until a window started from a link carries its profile's taskbar identity.
+    .DESCRIPTION
+        Polls Step-IdentityWatch every 150 ms for $script:LaunchedProcess. Returns at once
+        for Default or when nothing was launched; errors are ignored.
+    .PARAMETER Target
+        The profile the link was opened in.
+#>
 function Wait-LaunchedIdentity {
     param([Parameter(Mandatory)]$Target)
     if ($Target.IsDefault -or -not $script:LaunchedProcess) { return }
@@ -2426,17 +3726,45 @@ function Wait-LaunchedIdentity {
     } catch { }
 }
 
+<#
+    .SYNOPSIS
+        Returns the registry command line that runs this script with -HandleLink "%1".
+    .DESCRIPTION
+        Built from the same launcher as the shortcuts.
+    .OUTPUTS
+        [string] the quoted executable followed by its arguments.
+#>
 function Get-RouterCommand {
     # Same launcher as the shortcuts.
     $cmd = Get-LauncherCommand -ScriptArgs '-HandleLink "%1"'
     return "`"$($cmd.Execute)`" $($cmd.Argument)"
 }
 
+<#
+    .SYNOPSIS
+        Reads a registry key's default value.
+    .PARAMETER Key
+        A PowerShell registry path, such as HKCU:\Software\Classes\claude.
+    .OUTPUTS
+        [string] the value; empty when the key or value is missing.
+#>
 function Get-RegistryDefault {
     param([Parameter(Mandatory)][string]$Key)
     return [string](Get-ItemProperty -LiteralPath $Key -ErrorAction SilentlyContinue).'(default)'
 }
 
+<#
+    .SYNOPSIS
+        Sets one registry value, creating the key only when it is missing.
+    .DESCRIPTION
+        An existing key is never recreated, so its other values and subkeys survive.
+    .PARAMETER Key
+        A PowerShell registry path.
+    .PARAMETER Name
+        The value name; '(default)' for the default value.
+    .PARAMETER Value
+        The string to store.
+#>
 function Set-RegistryValue {
     # Creates the key only when missing: New-Item -Force on an existing registry key
     # replaces it, and that would wipe whatever else lives there.
@@ -2445,6 +3773,13 @@ function Set-RegistryValue {
     Set-ItemProperty -LiteralPath $Key -Name $Name -Value $Value
 }
 
+<#
+    .SYNOPSIS
+        Returns the registry paths sign-in routing uses.
+    .OUTPUTS
+        [pscustomobject] with Scheme, SchemeCommand, ProgId, ProgIdCommand, Capability,
+        AppList and CapabilityRef (the capability path relative to HKCU).
+#>
 function Get-RouterRegistryPath {
     $reg = $script:RouterRegistry
     return [pscustomobject]@{
@@ -2459,6 +3794,16 @@ function Get-RouterRegistryPath {
     }
 }
 
+<#
+    .SYNOPSIS
+        Tells whether both claude:// commands, the scheme's and the router ProgID's, run the
+        current copy of this script.
+    .DESCRIPTION
+        Becomes false when Claude rewrites its key on start, or after -Install moves the
+        script.
+    .OUTPUTS
+        [bool]
+#>
 function Test-RouterRegistered {
     # Both entries, pointing at the current copy of this script. Claude rewrites the first
     # on every start; -Install moves the script. Either makes this false.
@@ -2467,6 +3812,16 @@ function Test-RouterRegistered {
     return ((Get-RegistryDefault $keys.SchemeCommand) -eq $want -and (Get-RegistryDefault $keys.ProgIdCommand) -eq $want)
 }
 
+<#
+    .SYNOPSIS
+        Makes this script the handler for claude:// links for the current user.
+    .DESCRIPTION
+        The first time, Claude's own command and the claude key's default and URL Protocol
+        values are saved to claude-handler-backup.json (a -HandleLink command is never
+        saved). Then HKCU\Software\Classes\claude is pointed at the router command, and the
+        ClaudeProfileRouter.claude ProgID is registered with capabilities under
+        RegisteredApplications, so it can be picked in Settings > Default apps.
+#>
 function Register-SignInRouter {
     $keys = Get-RouterRegistryPath
     $cmd  = Get-RouterCommand
@@ -2504,6 +3859,15 @@ function Register-SignInRouter {
     Set-RegistryValue $keys.AppList $script:RouterAppName $keys.CapabilityRef
 }
 
+<#
+    .SYNOPSIS
+        Asks the shell which ProgID really handles claude:// links.
+    .DESCRIPTION
+        Uses AssocQueryString, which knows whether the user's choice is valid, instead of
+        reading UserChoice.
+    .OUTPUTS
+        [string] the ProgID, or $null when the query fails.
+#>
 function Get-LinkHandlerProgId {
     # The ProgID Windows will really use for claude:// links. Asked of the shell rather than
     # read from UserChoice: Windows ignores a choice whose protecting hash does not verify,
@@ -2516,6 +3880,15 @@ function Get-LinkHandlerProgId {
     return $result.ToString()
 }
 
+<#
+    .SYNOPSIS
+        Tells whether claude:// links actually reach the router.
+    .DESCRIPTION
+        True when the shell names the router ProgID, or, on the installer build with no
+        other handler chosen, when the Classes key points at the router.
+    .OUTPUTS
+        [bool]
+#>
 function Test-RouterChosen {
     # Whether claude:// links reach the router at all.
     $progId = Get-LinkHandlerProgId
@@ -2528,6 +3901,18 @@ function Test-RouterChosen {
     return $false
 }
 
+<#
+    .SYNOPSIS
+        Undoes Register-SignInRouter and puts Claude's handler back.
+    .DESCRIPTION
+        Restores the saved command, or removes the -HandleLink command (the whole key when
+        the backup says the switcher created it), restores the key's own two values from the
+        backup and deletes the backup. While the router is still the user's choice in
+        Settings > Default apps its ProgID and capabilities are kept, because removing them
+        would leave claude:// with no handler; otherwise they are removed too.
+    .OUTPUTS
+        A list of strings, one per thing done.
+#>
 function Unregister-SignInRouter {
     # Returns one line per thing done, for -Revert and the tray to report.
     $keys = Get-RouterRegistryPath
@@ -2596,6 +3981,12 @@ function Unregister-SignInRouter {
     return $done
 }
 
+<#
+    .SYNOPSIS
+        Describes the sign-in routing state in one line, for -Status and -Doctor.
+    .OUTPUTS
+        [string] 'off', or what is on and what is still missing.
+#>
 function Get-RouterStateText {
     if (-not (Test-SignInRoutingOn)) { return 'off' }
     if (-not (Test-RouterRegistered)) { return 'on, but Claude has the claude:// handler back (taken again at the next launch)' }
@@ -2603,6 +3994,13 @@ function Get-RouterStateText {
     return 'on: sign-ins go to the account that asked'
 }
 
+<#
+    .SYNOPSIS
+        Opens Settings > Default apps at the router's page.
+    .DESCRIPTION
+        Windows versions that do not know the registeredAppUser parameter open the Default
+        apps list instead.
+#>
 function Open-RouterDefaultAppsPage {
     # Opens straight at the router's page on Windows 11 with the 2023-04 update or later,
     # and at the Default apps list everywhere else.
@@ -2611,6 +4009,16 @@ function Open-RouterDefaultAppsPage {
 
 # Returns $true when sign-ins now reach the router, $false while the Store build still
 # needs the user's pick in Settings.
+
+<#
+    .SYNOPSIS
+        Turns sign-in routing on.
+    .DESCRIPTION
+        Registers the router, saves SignInRouting as true and logs it.
+    .OUTPUTS
+        [bool] $true when links reach the router now; $false while the Store build still
+        needs the user's pick in Settings.
+#>
 function Enable-SignInRouting {
     Register-SignInRouter
     Set-Setting 'SignInRouting' $true
@@ -2618,6 +4026,15 @@ function Enable-SignInRouting {
     return (Test-RouterChosen)
 }
 
+<#
+    .SYNOPSIS
+        Turns sign-in routing off and puts Claude's claude:// handler back.
+    .DESCRIPTION
+        Saves SignInRouting as false, clears any pending sign-in, logs it, then runs
+        Unregister-SignInRouter.
+    .OUTPUTS
+        The lines from Unregister-SignInRouter.
+#>
 function Disable-SignInRouting {
     Set-Setting 'SignInRouting' $false
     Clear-PendingSignIn
@@ -2627,6 +4044,16 @@ function Disable-SignInRouting {
     Unregister-SignInRouter
 }
 
+<#
+    .SYNOPSIS
+        Prepares sign-in routing as a profile launches.
+    .DESCRIPTION
+        A profile other than Default that is not known to be signed in is recorded as
+        expecting the next sign-in. The router is registered again when Claude has taken the
+        handler back.
+    .PARAMETER Id
+        The profile id being launched.
+#>
 function Update-SignInRouting {
     # Called as a profile launches while routing is on. A profile that is not signed in
     # yet is about to be, so its sign-in is the one to expect.
@@ -2638,6 +4065,15 @@ function Update-SignInRouting {
     if (-not (Test-RouterRegistered)) { Register-SignInRouter }
 }
 
+<#
+    .SYNOPSIS
+        Stays for a while after a launch to take the claude:// handler back.
+    .DESCRIPTION
+        Checks once a second and registers the router again whenever Claude has rewritten
+        the key. Used by shortcut launches, which have no tray timer to do it.
+    .PARAMETER Seconds
+        How long to keep checking. Default 20.
+#>
 function Wait-RouterRetake {
     # Claude rewrites the claude:// key a few seconds into starting. Shortcuts run without
     # the tray's timer, so the launching process stays a little while to take it back.
@@ -2678,6 +4114,20 @@ function Show-RouterPickHint {
     Open-RouterDefaultAppsPage
 }
 
+<#
+    .SYNOPSIS
+        Handles one claude:// link from Windows (-HandleLink).
+    .DESCRIPTION
+        A link that fails Test-SafeLink is refused. With routing off the link goes to
+        Default. Other links than sign-ins go to the OpenLinksIn profile, or Default. A
+        sign-in goes to the profile Select-SignInTarget picks, or Default, and the pending
+        marker is cleared. When anything fails the link goes to Default, and a sign-in's
+        marker is still cleared. After a sign-in, or a link meant for the OpenLinksIn
+        profile, whether it got there or fell back to Default, it waits 4 seconds and takes
+        the claude:// handler back if Claude has replaced it.
+    .PARAMETER Link
+        The link as Windows passed it; untrusted.
+#>
 function Invoke-SignInRouter {
     # Not Mandatory: an empty link must reach Test-SafeLink and be refused quietly, not
     # stop at parameter binding with an error dialog.
@@ -2709,7 +4159,6 @@ function Invoke-SignInRouter {
         } catch {
             Write-RouterLog "Could not open a link in '$($other.Name)', passed to Default: $($_.Exception.Message)"
             Start-ClaudeWithLink -Link $Link
-            return
         }
     } else {
         try {
@@ -2731,7 +4180,10 @@ function Invoke-SignInRouter {
             # Losing the sign-in would be worse than sending it to the wrong account.
             Write-RouterLog "Routing failed, sign-in passed to Default: $($_.Exception.Message)"
             Start-ClaudeWithLink -Link $Link
-            return
+            # This sign-in is used up either way: a marker left behind would send the next
+            # one to an account that is no longer waiting. And Claude may still take the
+            # handler back as it starts, so the retake below runs on this path too.
+            try { Clear-PendingSignIn } catch { }
         }
     }
     # Claude may rewrite the claude:// key as the account starts; take it back so the next
@@ -2804,7 +4256,10 @@ if ($Status) {
     "Handler backup:   $backup"
     "Pending sign-in:  $(if ($p = Get-PendingSignIn) { $p } else { 'none' })"
     "Other links:      $(if ($o = Get-OtherLinkTarget) { "open in '$($o.Name)'" } else { 'open in Default' })"
-    $keptNames = @((Get-ProfileList -SkipStatus | Where-Object { (Get-KeptProfiles)[$_.Id] }).Name)
+    # Names collected one by one: .Name on an empty result is one $null, which @() counts,
+    # so 'none' was never printed.
+    $kept = Get-KeptProfiles
+    $keptNames = @(Get-ProfileList -SkipStatus | Where-Object { $kept[$_.Id] } | ForEach-Object { $_.Name })
     "Kept running:     $(if ($keptNames.Count) { $keptNames -join ', ' } else { 'none' }); watchdog task $(if (Test-WatchdogInstalled) { 'installed' } else { 'not installed' })"
     "Router log:       $($script:RouterLogPath)"
     ''
@@ -2855,6 +4310,16 @@ if ($AddAccount) {
 
 # A name typed on the command line. -Launch used to create a fresh, empty profile for a
 # typo, so a misspelling quietly became a new account; now it is an error that lists them.
+
+<#
+    .SYNOPSIS
+        Finds a profile named on the command line, or throws an error listing the ones there
+        are.
+    .PARAMETER Name
+        An id or display name.
+    .OUTPUTS
+        The profile object.
+#>
 function Resolve-ProfileOrThrow {
     param([Parameter(Mandatory)][string]$Name)
     $target = Resolve-ClaudeProfile -Name $Name -SkipStatus
@@ -2866,6 +4331,22 @@ function Resolve-ProfileOrThrow {
 # -Launch and -Restart: start the account, give its window the taskbar identity (which
 # has to be set before the window is shown), and take the claude:// handler back if
 # routing is on. Returns what Start-ClaudeProfile did.
+
+<#
+    .SYNOPSIS
+        Starts a profile for -Launch, -Restart and the watchdog, and gives its window the
+        taskbar identity.
+    .DESCRIPTION
+        After Start-ClaudeProfile, a newly started profile other than Default is watched
+        until its window is tagged (up to about 25 seconds). When sign-in routing is on, the
+        process then stays 20 seconds more to take the claude:// handler back.
+    .PARAMETER Target
+        The profile object.
+    .PARAMETER Minimized
+        Passed on to Start-ClaudeProfile.
+    .OUTPUTS
+        'focused' or 'started', from Start-ClaudeProfile.
+#>
 function Start-ProfileFromConsole {
     param([Parameter(Mandatory)]$Target, [switch]$Minimized)
     $how = Start-ClaudeProfile -Id $Target.Id -Minimized:$Minimized
@@ -2960,7 +4441,9 @@ if ($Doctor) {
 if ($Shortcut) {
     $target = Resolve-ClaudeProfile -Name $Shortcut -SkipStatus
     if (-not $target) { throw "There is no Claude profile called '$Shortcut'." }
-    $dirs = $(if ([string]::IsNullOrWhiteSpace($To)) { Get-ShortcutDirs } else { @($To) })
+    # A relative -To is made full here: the shortcut is saved through COM, which resolves it
+    # against the process's folder rather than the PowerShell location it was typed in.
+    $dirs = $(if ([string]::IsNullOrWhiteSpace($To)) { Get-ShortcutDirs } else { @($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($To)) })
     foreach ($dir in $dirs) { New-ProfileShortcut -Target $target -Directory $dir }
     return
 }
@@ -3099,6 +4582,22 @@ $chkTray.Checked   = ((Get-Setting 'KeepInTray') -ne $false)
 $chkTray.Add_CheckedChanged({ Set-Setting 'KeepInTray' $chkTray.Checked })
 $form.Controls.Add($chkTray)
 
+<#
+    .SYNOPSIS
+        Adds a flat button to the switcher window's bottom row.
+    .PARAMETER Text
+        The caption.
+    .PARAMETER X
+        Left edge in pixels; the row sits at y 426.
+    .PARAMETER Width
+        Width in pixels. Default 108.
+    .PARAMETER Primary
+        Draw it in the accent colour with bold text.
+    .PARAMETER Anchor
+        The button's Anchor. Default 'Left,Bottom'.
+    .OUTPUTS
+        [System.Windows.Forms.Button]
+#>
 function New-Button {
     param([string]$Text, [int]$X, [int]$Width = 108, [switch]$Primary, [string]$Anchor = 'Left,Bottom')
     $b           = New-Object System.Windows.Forms.Button
@@ -3138,6 +4637,17 @@ $tips.SetToolTip($btnTransfer, 'Copy Claude Code chats from this account to anot
 $tips.SetToolTip($btnClose, "Close this account's Claude window and end its process")
 $tips.SetToolTip($btnRename, 'Name, badge colour, environment variables and launch flags (F2)')
 
+<#
+    .SYNOPSIS
+        Returns the list image key for a profile's 20 px badged icon, adding the image when
+        needed.
+    .DESCRIPTION
+        Keyed by profile id and badge letter.
+    .PARAMETER Target
+        A profile object.
+    .OUTPUTS
+        [string]
+#>
 function Get-ProfileImageKey {
     param([Parameter(Mandatory)]$Target)
     $letter = $(if ($Target.IsDefault) { '' } else { Get-BadgeLetter -Label $Target.Name })
@@ -3151,6 +4661,16 @@ function Get-ProfileImageKey {
 
 $script:ListSignature = ''
 
+<#
+    .SYNOPSIS
+        Refreshes the profile list, the status line and the buttons.
+    .DESCRIPTION
+        Skips the rebuild when no profile's id, name, process or last-used time has changed,
+        unless Force is given. The selected profile stays selected; otherwise the first row
+        is.
+    .PARAMETER Force
+        Rebuild even when nothing has changed.
+#>
 function Update-List {
     param([switch]$Force)
     $selectedId = $null
@@ -3209,11 +4729,24 @@ function Update-List {
     Update-Buttons
 }
 
+<#
+    .SYNOPSIS
+        Returns the profile of the selected row.
+    .OUTPUTS
+        The profile object, or $null when nothing is selected.
+#>
 function Get-SelectedProfile {
     if ($listView.SelectedItems.Count -eq 0) { return $null }
     return $listView.SelectedItems[0].Tag
 }
 
+<#
+    .SYNOPSIS
+        Sets the Launch, Close and Delete buttons for the selected profile.
+    .DESCRIPTION
+        Launch reads 'Switch to' for a running profile; Close is enabled only for a running
+        one, and Delete for any but Default.
+#>
 function Update-Buttons {
     $p = Get-SelectedProfile
     $btnLaunch.Text    = $(if ($p -and $p.Pid) { 'Switch to' } else { 'Launch' })
@@ -3221,6 +4754,12 @@ function Update-Buttons {
     $btnDelete.Enabled = [bool]($p -and -not $p.IsDefault)
 }
 
+<#
+    .SYNOPSIS
+        Selects a profile's row and scrolls it into view.
+    .PARAMETER Id
+        The profile id.
+#>
 function Select-ProfileRow {
     param([string]$Id)
     foreach ($i in $listView.Items) { if ($i.Tag.Id -eq $Id) { $i.Selected = $true; $i.Focused = $true; $i.EnsureVisible() } }
@@ -3286,6 +4825,15 @@ function Show-Message {
     return [System.Windows.Forms.MessageBox]::Show($Text, $Caption, $Buttons, $Icon)
 }
 
+<#
+    .SYNOPSIS
+        Launches or switches to a profile from the window or tray.
+    .DESCRIPTION
+        A newly started profile gets an identity watch. Progress goes to the status line,
+        errors to a message box.
+    .PARAMETER Target
+        The profile object.
+#>
 function Invoke-LaunchProfile {
     param([Parameter(Mandatory)]$Target)
     try {
@@ -3300,6 +4848,14 @@ function Invoke-LaunchProfile {
 
 $script:IdentityWatches = New-Object System.Collections.Generic.List[object]
 
+<#
+    .SYNOPSIS
+        Queues an identity watch for a profile the window just launched.
+    .DESCRIPTION
+        Starts the 150 ms watch timer. Does nothing for Default.
+    .PARAMETER Target
+        The profile launched.
+#>
 function Add-IdentityWatch {
     param([Parameter(Mandatory)]$Target)
     if ($Target.IsDefault) { return }
@@ -3307,6 +4863,14 @@ function Add-IdentityWatch {
     $watchTimer.Start()
 }
 
+<#
+    .SYNOPSIS
+        Adds a numbered account from the window or tray.
+    .DESCRIPTION
+        Asks about sign-in routing first if that has never been asked, creates and opens the
+        account, queues its identity watch and selects its row, marked as new until renamed.
+        Errors are shown in a message box.
+#>
 function Invoke-AddAccount {
     try {
         Request-SignInRouting -Owner $(if ($form.Visible) { $form } else { $null })
@@ -3322,6 +4886,15 @@ function Invoke-AddAccount {
     $statusLine.Text = "Sign in to '$($created.Name)' in the new Claude window. Press F2 here to name it and pick its colour."
 }
 
+<#
+    .SYNOPSIS
+        Closes a running profile from the window or tray.
+    .DESCRIPTION
+        Errors are shown in a message box.
+    .PARAMETER Target
+        The profile to close; the selected one when omitted. Nothing happens when it is not
+        running.
+#>
 function Invoke-CloseProfile {
     param($Target)
     if (-not $Target) { $Target = Get-SelectedProfile }
@@ -3337,6 +4910,15 @@ function Invoke-CloseProfile {
     }
 }
 
+<#
+    .SYNOPSIS
+        Closes a profile and launches it again.
+    .DESCRIPTION
+        When closing fails it does not launch, because that would only bring the old process
+        forward.
+    .PARAMETER Target
+        The profile to restart; the selected one when omitted.
+#>
 function Invoke-RestartProfile {
     param($Target)
     if (-not $Target) { $Target = Get-SelectedProfile }
@@ -3357,6 +4939,14 @@ function Invoke-RestartProfile {
 $script:UpdateAvailable  = $null
 $script:RestartAfterExit = $false
 
+<#
+    .SYNOPSIS
+        Loads the result of the background update check into $script:UpdateAvailable.
+    .DESCRIPTION
+        Reads update-available.json and keeps its version only when it is newer than the
+        update target's. Otherwise, or when the file is missing or unreadable,
+        $script:UpdateAvailable is $null.
+#>
 function Read-UpdateInfo {
     $script:UpdateAvailable = $null
     if (-not (Test-Path -LiteralPath $script:UpdateInfoPath)) { return }
@@ -3368,6 +4958,15 @@ function Read-UpdateInfo {
 
 # In a process of its own, with this same script, so a slow connection never freezes
 # the window. The result lands in update-available.json.
+
+<#
+    .SYNOPSIS
+        Starts the update check in a separate, hidden process.
+    .DESCRIPTION
+        Saves the time as LastUpdateCheck, then runs this script with -CheckUpdate through a
+        headless conhost (Windows 10 1809 and later) or a hidden PowerShell. It does not
+        wait; the result lands in update-available.json.
+#>
 function Start-UpdateCheck {
     Set-Setting 'LastUpdateCheck' (Get-Date).ToString('o')
     $ps      = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -3380,6 +4979,14 @@ function Start-UpdateCheck {
     }
 }
 
+<#
+    .SYNOPSIS
+        Checks for an update from the tray menu and installs it if the user agrees.
+    .DESCRIPTION
+        Errors and "you have the latest version" are shown in message boxes, and a declined
+        download is deleted. After an install it sets $script:RestartAfterExit and exits, so
+        the window opens again on the new version once this copy has let go of its mutex.
+#>
 function Invoke-UpdateSwitcher {
     $statusLine.Text = 'Checking for updates...'
     [System.Windows.Forms.Application]::DoEvents()
@@ -3414,6 +5021,12 @@ function Invoke-UpdateSwitcher {
     Exit-Switcher
 }
 
+<#
+    .SYNOPSIS
+        Copies the diagnostics report to the clipboard, from the tray menu.
+    .DESCRIPTION
+        Errors are shown in a message box.
+#>
 function Invoke-CopyDiagnostics {
     try {
         Set-Clipboard -Value (Get-Diagnostics)
@@ -3423,16 +5036,30 @@ function Invoke-CopyDiagnostics {
     }
 }
 
+<#
+    .SYNOPSIS
+        Runs Uninstall-Switcher from the tray menu after asking, then exits.
+    .DESCRIPTION
+        Profiles and settings.json are kept. The result is shown in a message box; after an
+        error the switcher stays open.
+#>
 function Invoke-UninstallSwitcher {
     $answer = Show-Message "Remove the switcher's shortcuts, its watchdog task, sign-in routing and its installed copy?`n`nYour accounts stay signed in, in their folders, and settings.json is kept. Delete those by hand, or run -Uninstall -RemoveProfiles." 'Uninstall' 'YesNo' 'Warning'
     if ($answer -ne 'Yes') { return }
     try {
         $done = @(Uninstall-Switcher)
-        Show-Message ("Done:`n`n- " + ($done -join "`n- ")) 'Uninstall' | Out-Null
     } catch {
         Show-Message $_.Exception.Message 'Uninstall' 'OK' 'Error' | Out-Null
         return
     }
+    # Uninstall-Switcher reports what it could not do in its result instead of throwing. Then
+    # the switcher stays open, so the rest can be tried again or done by hand.
+    $failed = @($done | Where-Object { $_ -like 'could not *' -or $_ -like "kept '*" })
+    if ($failed.Count) {
+        Show-Message ("Partly done. These steps did not work:`n`n- " + ($failed -join "`n- ") + "`n`nEverything else:`n`n- " + (@($done | Where-Object { $failed -notcontains $_ }) -join "`n- ")) 'Uninstall' 'OK' 'Warning' | Out-Null
+        return
+    }
+    Show-Message ("Done:`n`n- " + ($done -join "`n- ")) 'Uninstall' | Out-Null
     Exit-Switcher
 }
 
@@ -3488,7 +5115,6 @@ function Show-EditDialog {
 
     Add-Label 'Badge colour' 72
     $script:EditColor = $(if ($Target.IsDefault) { -1 } else { Get-ProfileColorIndex -Id $Target.Id })
-    $swatches = @()
     for ($i = 0; $i -lt $script:Palette.Count; $i++) {
         $sw           = New-Object System.Windows.Forms.Button
         $sw.Location  = New-Object System.Drawing.Point((18 + $i * 40), 92)
@@ -3505,7 +5131,6 @@ function Show-EditDialog {
         })
         $sw.FlatAppearance.BorderSize = $(if ($i -eq $script:EditColor) { 3 } else { 0 })
         $dlg.Controls.Add($sw)
-        $swatches += $sw
     }
     if ($Target.IsDefault) { Add-Label 'Your original account keeps the plain Claude icon.' 128 -Small }
 
@@ -3639,6 +5264,13 @@ function Invoke-OpenFolder {
     }
 }
 
+<#
+    .SYNOPSIS
+        Deletes the selected profile from the window, after asking.
+    .DESCRIPTION
+        Does nothing for Default. A running profile is closed first. Errors are shown in a
+        message box.
+#>
 function Invoke-DeleteProfile {
     $p = Get-SelectedProfile
     if (-not $p -or $p.IsDefault) { return }
