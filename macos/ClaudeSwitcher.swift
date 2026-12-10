@@ -424,13 +424,17 @@ enum AccountSettings {
         return m.keys.sorted().map { "\($0)=\(m[$0]!)" }.joined(separator: "\n")
     }
 
-    /// The flags as one line, list items quoted when they hold spaces, so saving them back
-    /// keeps each one a single argument.
+    /// The flags as one line, list items quoted when they hold spaces or quote marks, so
+    /// saving them back keeps each one a single argument. splitArgs knows no backslash
+    /// escapes, so an item is wrapped in whichever quote mark it does not itself contain.
     static func argsText(_ id: String) -> String {
         let v = Settings.map("ProfileArgs")[id]
         if let s = v as? String { return s }
         if let a = v as? [Any] {
-            return a.map { "\($0)" }.map { $0.contains(" ") || $0.contains("\"") ? "\"" + $0.replacingOccurrences(of: "\"", with: "\\\"") + "\"" : $0 }.joined(separator: " ")
+            return a.map { "\($0)" }.map { (item: String) -> String in
+                if !item.isEmpty && !item.contains(where: { " \t\n\r\"'".contains($0) }) { return item }
+                return item.contains("\"") ? "'" + item + "'" : "\"" + item + "\""
+            }.joined(separator: " ")
         }
         return ""
     }
