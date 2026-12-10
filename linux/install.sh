@@ -14,7 +14,7 @@ case ":$PATH:" in
     *":$bin:"*) ;;
     *) echo "Note: $bin is not on your PATH yet; log out and back in, or add it to PATH." ;;
 esac
-if ! python3 -c 'import gi; gi.require_version("Gtk", "3.0"); from gi.repository import Gtk' 2>/dev/null; then
+if ! python3 -c 'import gi; gi.require_version("Gtk", "3.0"); gi.require_foreign("cairo"); from gi.repository import Gtk' 2>/dev/null; then
     echo "The window needs GTK 3 for Python. On Ubuntu or Debian: sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0"
     echo "Everything also works from the command line: claude-switcher --help"
 fi
