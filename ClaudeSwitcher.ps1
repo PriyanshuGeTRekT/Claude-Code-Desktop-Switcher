@@ -2493,6 +2493,22 @@ function Remove-ClaudeProfile {
         throw "Close the '$($Target.Name)' window before deleting it."
     }
     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+    # The Store build can keep part of a profile in the package's LocalCache, its sign-in
+    # included (see Get-ProfileDataPath). Left there, the next account given this name, which
+    # Add account reuses, would find it again. Both places are cleared: the current one, and
+    # the old ClaudeProfiles\<id> one that Move-LegacyProfileFolder leaves when it cannot move
+    # it (the Id was checked above: no dots in front, no separators).
+    if ($script:ClaudeApp.Kind -eq 'Msix') {
+        $cacheLocal = Join-Path (Get-PackageCachePath) 'Local'
+        $redirectedParts = @((Join-Path $cacheLocal ($script:ProfileDirPrefix + $Target.Id)), (Join-Path $cacheLocal "ClaudeProfiles\$($Target.Id)"))
+        $localPrefix = $env:LOCALAPPDATA.TrimEnd('\') + '\'
+        if ($path.StartsWith($localPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            $redirectedParts += Join-Path $cacheLocal $path.Substring($localPrefix.Length)
+        }
+        foreach ($redirected in ($redirectedParts | Select-Object -Unique)) {
+            if (Test-Path -LiteralPath $redirected) { Remove-Item -LiteralPath $redirected -Recurse -Force }
+        }
+    }
     # Takes the junction at the old place with it (Directory.Delete leaves its target alone).
     $link = Join-Path $script:ProfileRoot $Target.Id
     if (Test-Junction $link) { [IO.Directory]::Delete($link, $false) }
