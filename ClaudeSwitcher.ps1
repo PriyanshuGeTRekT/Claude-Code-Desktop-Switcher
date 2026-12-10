@@ -3046,6 +3046,18 @@ function Get-Diagnostics {
     store, under the account and organisation that profile is signed in to.
 #>
 
+<#
+    .SYNOPSIS
+        Returns the first non-blank string property of an object, trying the names in order.
+    .DESCRIPTION
+        Properties that are not strings are passed over.
+    .PARAMETER Object
+        Any object, typically parsed JSON; $null gives $null.
+    .PARAMETER Names
+        Property names to try.
+    .OUTPUTS
+        [string] the value, trimmed, or $null.
+#>
 function Get-FirstValue {
     param($Object, [string[]]$Names)
     if (-not $Object) { return $null }
@@ -3056,6 +3068,18 @@ function Get-FirstValue {
     return $null
 }
 
+<#
+    .SYNOPSIS
+        Returns a profile's claude-code-sessions folder.
+    .DESCRIPTION
+        On the Store build, for a profile under %LOCALAPPDATA%, the redirected folder in the
+        package's LocalCache\Local is returned when it exists. Otherwise it is the folder
+        inside the profile's own path, which may not exist.
+    .PARAMETER TargetProfile
+        A profile object.
+    .OUTPUTS
+        [string] the folder path.
+#>
 function Get-CodeSessionRoot {
     param([Parameter(Mandatory)]$TargetProfile)
     $root = Join-Path $TargetProfile.Path 'claude-code-sessions'
@@ -3072,6 +3096,20 @@ function Get-CodeSessionRoot {
     return $root
 }
 
+<#
+    .SYNOPSIS
+        Lists the Claude Code chats stored in a profile.
+    .DESCRIPTION
+        Reads every <account>\<organisation>\local_*.json under the session root. The title
+        is the first of title, name, summary, customTitle or displayName, else 'Chat <id
+        prefix>'. The folder is the last part of cwd (or a similar field), or '(no folder)'
+        for a scratch workspace. A chat present under several accounts is listed once, as
+        its most recently written copy.
+    .PARAMETER Source
+        A profile object.
+    .OUTPUTS
+        Objects with File, Account, Org, Title, Folder and Updated, newest first.
+#>
 function Get-CodeSessions {
     param([Parameter(Mandatory)]$Source)
     $root = Get-CodeSessionRoot -TargetProfile $Source
@@ -3102,6 +3140,17 @@ function Get-CodeSessions {
     return @($found.Values | Sort-Object Updated -Descending)
 }
 
+<#
+    .SYNOPSIS
+        Finds the folder a profile's Claude Code chats are written to now.
+    .DESCRIPTION
+        The most recently written <account>\<organisation> folder under its session root,
+        which belongs to the account signed in now.
+    .PARAMETER Target
+        A profile object.
+    .OUTPUTS
+        [System.IO.DirectoryInfo], or $null when the profile has no session folder yet.
+#>
 function Get-CodeSessionStore {
     param([Parameter(Mandatory)]$Target)
     $root = Get-CodeSessionRoot -TargetProfile $Target
@@ -3113,6 +3162,21 @@ function Get-CodeSessionStore {
 }
 
 # Returns 'copied' or 'exists'.
+
+<#
+    .SYNOPSIS
+        Copies one chat's session file into another profile's store.
+    .DESCRIPTION
+        JSON string values that equal the source account or organisation id are replaced
+        with the target's. A file of the same name already there is left alone. Written as
+        UTF-8 without a BOM.
+    .PARAMETER Session
+        A chat from Get-CodeSessions.
+    .PARAMETER Store
+        The target folder from Get-CodeSessionStore.
+    .OUTPUTS
+        'copied', or 'exists' when the target already has that chat.
+#>
 function Copy-CodeSession {
     param([Parameter(Mandatory)]$Session, [Parameter(Mandatory)]$Store)
     $dest = Join-Path $Store.FullName $Session.File.Name
