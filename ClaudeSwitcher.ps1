@@ -2365,6 +2365,12 @@ function Step-IdentityWatch {
 
 # ---------------------------------------------------------------- shortcuts --
 
+<#
+    .SYNOPSIS
+        Returns the current user's desktop and Start menu Programs folders.
+    .OUTPUTS
+        [string[]]
+#>
 function Get-ShortcutDirs {
     return @([Environment]::GetFolderPath('Desktop'), (Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs'))
 }
@@ -2459,6 +2465,22 @@ function Set-LauncherTarget {
     if ($cmd.WindowStyle) { $Link.WindowStyle = $cmd.WindowStyle }
 }
 
+<#
+    .SYNOPSIS
+        Creates or replaces a profile's 'Claude - <name>.lnk' shortcut.
+    .DESCRIPTION
+        Default on the Store build opens shell:AppsFolder through explorer.exe. Every other
+        profile runs this script with -Launch <id>, so Claude.exe is found at click time and
+        an open profile is brought forward. The icon is the profile's badged .ico. Profiles
+        other than Default also get their AppUserModelID on the shortcut, so a pinned copy
+        shares the window's taskbar button; a failure there is ignored.
+    .PARAMETER Target
+        A profile object.
+    .PARAMETER Directory
+        The folder to create it in; created when missing.
+    .OUTPUTS
+        [string] the shortcut's full path.
+#>
 function New-ProfileShortcut {
     param(
         [Parameter(Mandatory)]$Target,
@@ -2494,6 +2516,14 @@ function New-ProfileShortcut {
     return $link.FullName
 }
 
+<#
+    .SYNOPSIS
+        Deletes a profile's shortcuts from the desktop and Start menu.
+    .PARAMETER Label
+        The display name the shortcuts are named after.
+    .OUTPUTS
+        The paths of the shortcuts deleted.
+#>
 function Remove-ProfileShortcuts {
     param([Parameter(Mandatory)][string]$Label)
     foreach ($dir in Get-ShortcutDirs) {
@@ -2502,6 +2532,20 @@ function Remove-ProfileShortcuts {
     }
 }
 
+<#
+    .SYNOPSIS
+        Creates the shortcut that opens the switcher window.
+    .DESCRIPTION
+        It uses the visible launcher shape and Default's icon.
+    .PARAMETER Directory
+        The folder to create it in; created when missing.
+    .PARAMETER FileName
+        The shortcut's file name. Default 'Claude Profile Switcher.lnk'.
+    .PARAMETER StartInTray
+        Add -Tray, for the Startup folder.
+    .OUTPUTS
+        [string] the shortcut's full path.
+#>
 function New-SwitcherShortcut {
     param([Parameter(Mandatory)][string]$Directory, [string]$FileName = 'Claude Profile Switcher.lnk', [switch]$StartInTray)
     if (-not (Test-Path -LiteralPath $Directory)) {
@@ -2518,6 +2562,16 @@ function New-SwitcherShortcut {
     return $link.FullName
 }
 
+<#
+    .SYNOPSIS
+        Creates the 'Claude - Add account' shortcut, which runs -AddAccount.
+    .DESCRIPTION
+        Its icon is Claude's with a green '+' badge.
+    .PARAMETER Directory
+        The folder to create it in; created when missing.
+    .OUTPUTS
+        [string] the shortcut's full path.
+#>
 function New-AddAccountShortcut {
     param([Parameter(Mandatory)][string]$Directory)
     Initialize-Native
@@ -2546,6 +2600,14 @@ function Start-SwitcherWindow {
     else { Start-Process -FilePath $cmd.Execute -ArgumentList $cmd.Argument }
 }
 
+<#
+    .SYNOPSIS
+        Returns where the 'Start with Windows' shortcut goes in the Startup folder.
+    .DESCRIPTION
+        Only the path; whether the file exists is up to the caller to check.
+    .OUTPUTS
+        [string]
+#>
 function Get-StartupShortcutPath {
     return (Join-Path ([Environment]::GetFolderPath('Startup')) 'Claude Profile Switcher.lnk')
 }
