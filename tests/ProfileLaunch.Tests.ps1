@@ -129,6 +129,20 @@ $before = $script:Launched.Count
 Invoke-SignInRouter -Link 'claude://claude.ai/new" -Revert'
 Assert ($script:Launched.Count -eq $before -and $script:Log[-1] -like 'Refused*') 'An unsafe link was launched'
 
+# When routing a sign-in fails, it still goes to Default, the pending marker is cleared so
+# the next sign-in is not sent to a stale account, and the handler is still taken back.
+$script:Settings = @{ SignInRouting = $true }
+$script:Pending = 'Work'
+$script:Retook = $false
+function Test-RouterRegistered { $script:Retook = $true; return $true }
+function Get-FrontmostPid { param($ProcessIds) throw 'window list unavailable' }
+Invoke-SignInRouter -Link 'claude://login/abc'
+Assert ($script:Launched[-1].Target -eq 'Default' -and $script:Log[-1] -like 'Routing failed*') 'A failed routing did not fall back to Default'
+Assert ($null -eq $script:Pending) 'Pending marker kept after a failed routing'
+Assert $script:Retook 'Handler not taken back after a failed routing'
+function Get-FrontmostPid { param($ProcessIds) return 0 }
+function Test-RouterRegistered { return $true }
+
 
 # Issue #28: Windows can refuse to run the Store build's Claude.exe directly. Claude is
 # then started through packaged-app activation with the same command line.
