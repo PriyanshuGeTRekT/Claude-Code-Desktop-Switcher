@@ -36,18 +36,22 @@ enum Loc {
     static var settingsFile: URL { profileRoot.appendingPathComponent("settings.json") }
     /// Where Claude keeps the original account. Never touched.
     static var defaultData: URL { support.appendingPathComponent("Claude", isDirectory: true) }
+    /// The folder an extra account with this id keeps its data in, under ClaudeProfiles.
     static func profileDir(_ id: String) -> URL { profileRoot.appendingPathComponent(id, isDirectory: true) }
 }
 
 // MARK: - settings.json (same keys as the Windows switcher)
 
 enum Settings {
+    /// Reads settings.json; an empty dictionary when it is missing or not a JSON object.
     static func load() -> [String: Any] {
         guard let data = try? Data(contentsOf: Loc.settingsFile),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
         return obj
     }
 
+    /// Writes the whole dictionary to settings.json, pretty-printed with sorted keys, and makes the
+    /// file readable by the owner only.
     static func save(_ dict: [String: Any]) throws {
         try FileManager.default.createDirectory(at: Loc.profileRoot, withIntermediateDirectories: true)
         let data = try JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys])
@@ -56,14 +60,18 @@ enum Settings {
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Loc.settingsFile.path)
     }
 
+    /// A top-level value that should be a dictionary (one entry per account), or an empty one when
+    /// it is not.
     static func map(_ key: String) -> [String: Any] { load()[key] as? [String: Any] ?? [:] }
 
+    /// Stores one top-level value and saves; nil removes the key.
     static func set(_ key: String, _ value: Any?) throws {
         var all = load()
         if let value = value { all[key] = value } else { all.removeValue(forKey: key) }
         try save(all)
     }
 
+    /// Stores one account's entry in the dictionary under `key` and saves; nil removes that entry.
     static func setEntry(_ key: String, id: String, value: Any?) throws {
         var all = load()
         var m = all[key] as? [String: Any] ?? [:]
@@ -78,6 +86,9 @@ enum Settings {
 enum ClaudeApp {
     static let bundleID = "com.anthropic.claudefordesktop"
 
+    /// Where Claude.app is: CLAUDE_SWITCHER_APP if set, then the remembered ClaudePath if it still
+    /// exists, then Launch Services by bundle id, then /Applications and ~/Applications. nil when
+    /// none of these finds it.
     static func find() -> URL? {
         let fm = FileManager.default
         if let o = ProcessInfo.processInfo.environment["CLAUDE_SWITCHER_APP"], !o.isEmpty {
@@ -93,6 +104,7 @@ enum ClaudeApp {
         return nil
     }
 
+    /// Like `find()`, but throws with install advice when Claude.app is missing.
     static func require() throws -> URL {
         if let u = find() { return u }
         throw SwitcherError("Could not find Claude.app. Install the Claude desktop app, or point at it once with --claude-path /path/to/Claude.app.")
@@ -104,6 +116,7 @@ enum ClaudeApp {
         return app.appendingPathComponent("Contents/MacOS", isDirectory: true).appendingPathComponent(name).path
     }
 
+    /// The bundle's CFBundleShortVersionString, or "unknown".
     static func version(of app: URL) -> String {
         (Bundle(url: app)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "unknown"
     }
@@ -120,8 +133,11 @@ struct Profile {
 }
 
 enum Profiles {
+    /// The display names saved under Labels in settings.json, by account id.
     static func labels() -> [String: String] { Settings.map("Labels").compactMapValues { $0 as? String } }
 
+    /// Default first, then each folder in ClaudeProfiles not starting with a dot, sorted the way
+    /// Finder sorts names.
     static func ids() -> [String] {
         var ids = [defaultID]
         let items = (try? FileManager.default.contentsOfDirectory(at: Loc.profileRoot, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
@@ -132,8 +148,10 @@ enum Profiles {
         return ids
     }
 
+    /// Claude's own folder for Default, otherwise the account's folder under ClaudeProfiles.
     static func dataDir(_ id: String) -> URL { id == defaultID ? Loc.defaultData : Loc.profileDir(id) }
 
+    /// Every account with its label; when `status` is set, also the pid of each one that is open.
     static func list(status: Bool = true) -> [Profile] {
         let labels = self.labels()
         let ids = self.ids()
@@ -149,12 +167,16 @@ enum Profiles {
             ?? all.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
     }
 
+    /// Like `resolve`, but throws, listing the known names, when nothing matches.
     static func resolveOrThrow(_ name: String) throws -> Profile {
         if let p = resolve(name) { return p }
         let known = list(status: false).map { $0.name }.joined(separator: ", ")
         throw SwitcherError("There is no Claude profile called '\(name)'. Profiles: \(known)")
     }
 
+    /// Why `raw` cannot be used as an account name, or nil when it can. `except` is the account
+    /// being renamed, whose own id and name do not count as taken; nil means a new account, which
+    /// also needs its folder name to be free.
     static func validate(name raw: String, except: String?) -> String? {
         let name = raw.trimmingCharacters(in: .whitespaces)
         if name.isEmpty { return "Name cannot be empty." }
@@ -180,6 +202,8 @@ enum Profiles {
 // MARK: - Running copies
 
 enum Processes {
+    /// Every process as a "pid args" line from ps, with full command lines; empty when ps cannot
+    /// run.
     static func psLines() -> [String] {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/ps")
@@ -221,6 +245,7 @@ enum Processes {
         return map
     }
 
+    /// True while the process exists, including one the switcher is not allowed to signal (EPERM).
     static func alive(_ pid: pid_t) -> Bool {
         if kill(pid, 0) == 0 { return true }
         return errno == EPERM
@@ -322,6 +347,8 @@ enum Launcher {
         throw SwitcherError("macOS would not let the switcher quit '\(profile.name)' (process \(pid)).")
     }
 
+    /// Checks every 0.2 s, running the run loop in between, until the process is gone or `seconds`
+    /// have passed. Returns true when it went.
     static func waitGone(_ pid: pid_t, _ seconds: TimeInterval) -> Bool {
         let until = Date().addingTimeInterval(seconds)
         while Date() < until {
@@ -365,6 +392,8 @@ enum Accounts {
         for key in ["Labels", "Colors", "ChosenColors", "ProfileArgs", "ProfileEnv", "KeepRunning"] {
             try? Settings.setEntry(key, id: p.id, value: nil)
         }
+        // Left behind, Open Other Links In would pass to the next account added under this folder name.
+        if (Settings.load()["OpenLinksIn"] as? String) == p.id { try? Settings.set("OpenLinksIn", nil) }
         try? Watchdog.sync()
     }
 }
@@ -512,10 +541,13 @@ enum Watchdog {
         return Array(text.components(separatedBy: .newlines).filter { !$0.isEmpty }.suffix(lines))
     }
 
+    /// The ids of the accounts marked KeepRunning.
     static func kept() -> Set<String> {
         Set(Settings.map("KeepRunning").compactMap { ($0.value as? Bool) == true ? $0.key : nil })
     }
 
+    /// The accounts to reopen: kept, not open, whose log ended in a forced close, and not reopened
+    /// within the last `cooldown` seconds.
     static func select(_ profiles: [Profile], kept: Set<String>, kinds: [String: String], last: [String: Date], now: Date, cooldown: TimeInterval = 600) -> [Profile] {
         profiles.filter { p in
             kept.contains(p.id) && p.pid == nil && kinds[p.id] == "forced" &&
@@ -523,6 +555,7 @@ enum Watchdog {
         }
     }
 
+    /// Appends a timestamped line to watchdog.log, starting it afresh once it passes 100 KB.
     static func write(_ message: String) {
         try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         if let size = (try? FileManager.default.attributesOfItem(atPath: logURL.path)[.size] as? Int), size > 100_000 {
@@ -533,11 +566,14 @@ enum Watchdog {
         else { try? Data(line.utf8).write(to: logURL) }
     }
 
+    /// When each account was last reopened, from watchdog-state.json; empty when there is nothing
+    /// to read.
     static func loadState() -> [String: Date] {
         guard let data = try? Data(contentsOf: stateURL), let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Double] else { return [:] }
         return raw.mapValues { Date(timeIntervalSince1970: $0) }
     }
 
+    /// Saves when each account was last reopened to watchdog-state.json.
     static func saveState(_ state: [String: Date]) {
         try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         if let data = try? JSONSerialization.data(withJSONObject: state.mapValues { $0.timeIntervalSince1970 }) { try? data.write(to: stateURL) }
@@ -603,18 +639,23 @@ struct Chat {
     placing that file in the other profile's store, under the account it is signed in to.
 */
 enum Chats {
+    /// The account's claude-code-sessions folder.
     static func root(_ p: Profile) -> URL { p.dataDir.appendingPathComponent("claude-code-sessions", isDirectory: true) }
 
+    /// The folders directly inside `url`; empty when it cannot be read.
     static func subdirs(_ url: URL) -> [URL] {
         ((try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey])) ?? [])
             .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
     }
 
+    /// The value of the first of `keys` that holds a non-blank string, trimmed; nil otherwise.
     static func first(_ obj: [String: Any]?, _ keys: [String]) -> String? {
         for k in keys { if let v = obj?[k] as? String, !v.trimmingCharacters(in: .whitespaces).isEmpty { return v.trimmingCharacters(in: .whitespaces) } }
         return nil
     }
 
+    /// Every chat in the account, newest first. A chat found under more than one account folder is
+    /// listed once, by its newest copy.
     static func list(_ p: Profile) -> [Chat] {
         var found: [String: Chat] = [:]
         for account in subdirs(root(p)) {
@@ -662,6 +703,7 @@ enum Chats {
         return true
     }
 
+    /// The message shown when an account has no chat folder to copy into yet.
     static func noStoreMessage(_ p: Profile) -> String {
         "'\(p.name)' has not used Claude Code yet, so there is nowhere to put the chats. Open it, sign in, visit the Code tab once, then try again."
     }
@@ -787,7 +829,9 @@ enum Router {
     static var pendingURL: URL { Watchdog.home.appendingPathComponent("pending-sign-in.json") }
     static var logURL: URL { Watchdog.home.appendingPathComponent("router.log") }
 
+    /// True when sign-in routing is turned on in settings.json.
     static func isOn() -> Bool { (Settings.load()["SignInRouting"] as? Bool) == true }
+    /// Appends a timestamped line to router.log.
     static func log(_ message: String) { appendLine(logURL, message) }
 
     /// claude:// and only characters RFC 3986 allows in a URI: no spaces, quotes or control
@@ -812,14 +856,18 @@ enum Router {
         return false
     }
 
+    /// Records that this account is waiting for a sign-in, for the next `minutes`.
     static func setPending(_ id: String, minutes: Double = 15) {
         try? FileManager.default.createDirectory(at: Watchdog.home, withIntermediateDirectories: true)
         let d: [String: Any] = ["Profile": id, "Expires": Date().addingTimeInterval(minutes * 60).timeIntervalSince1970]
         if let data = try? JSONSerialization.data(withJSONObject: d) { try? data.write(to: pendingURL) }
     }
 
+    /// Forgets the account waiting for a sign-in, if any.
     static func clearPending() { try? FileManager.default.removeItem(at: pendingURL) }
 
+    /// The id of the account waiting for a sign-in, or nil. An expired or unreadable record is
+    /// deleted.
     static func pending() -> String? {
         guard let data = try? Data(contentsOf: pendingURL) else { return nil }
         guard let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -828,6 +876,9 @@ enum Router {
         return id
     }
 
+    /// Picks the account a sign-in is for, with the reason: the pending account, else the only open
+    /// one that is signed out, else the open one owning the frontmost window. Default is never
+    /// picked; nil means none qualified.
     static func select(_ profiles: [Profile], signedIn: [String: Bool], pending: String?, frontmost: pid_t?) -> (Profile, String)? {
         if let id = pending, let hit = profiles.first(where: { $0.id == id && !$0.isDefault }) { return (hit, "launched while signed out") }
         let open = profiles.filter { $0.pid != nil && !$0.isDefault }
@@ -849,6 +900,8 @@ enum Router {
         return nil
     }
 
+    /// The account Open Other Links In names, or nil when that is unset, Default, or no longer
+    /// exists.
     static func otherLinkTarget() -> Profile? {
         guard let id = Settings.load()["OpenLinksIn"] as? String, id != defaultID,
               let p = Profiles.resolve(id), !p.isDefault else { return nil }
@@ -894,6 +947,10 @@ enum Router {
         return "as an argument (Apple Event status \(status))"
     }
 
+    /// What the app does with a claude:// link macOS hands it. Refuses unsafe links. With routing
+    /// off, or for a link that is not a sign-in and has no Open Other Links In account, it goes to
+    /// Default; otherwise to the account `select` picks, falling back to Default. With routing on,
+    /// the handler is taken back afterwards.
     static func handle(_ link: String) {
         guard isSafe(link) else { log("Refused a claude:// link that failed validation."); return }
         func toDefault(_ note: String) {
@@ -922,16 +979,22 @@ enum Router {
     }
 
     // The handler itself.
+    /// The app macOS currently opens claude:// links with.
     static func handlerURL() -> URL? { NSWorkspace.shared.urlForApplication(toOpen: URL(string: "claude://")!) }
+    /// That app's name, or "nothing" when no app is set.
     static func handlerName() -> String {
         guard let u = handlerURL() else { return "nothing" }
         return (Bundle(url: u)?.object(forInfoDictionaryKey: "CFBundleName") as? String) ?? u.deletingPathExtension().lastPathComponent
     }
+    /// True when the claude:// handler has this app's bundle id.
     static func isOurs() -> Bool {
         guard let u = handlerURL() else { return false }
         return Bundle(url: u)?.bundleIdentifier == Bundle.main.bundleIdentifier
     }
 
+    /// Makes `app` the claude:// handler, falling back to the older Launch Services call when the
+    /// newer one fails or times out, then waits up to 5 s for macOS to report the change. Throws
+    /// when macOS keeps another app. Not for the main thread.
     static func setHandler(_ app: URL) throws {
         guard let id = Bundle(url: app)?.bundleIdentifier else { throw SwitcherError("\(app.path) is not an app.") }
         _ = LSRegisterURL(app as CFURL, true)
@@ -954,6 +1017,8 @@ enum Router {
         throw SwitcherError("macOS kept \(handlerName()) as the claude:// handler" + (failure.map { " (\($0.localizedDescription))" } ?? "") + ".")
     }
 
+    /// Turns routing on and makes this app the claude:// handler. Throws when not run from the .app
+    /// bundle.
     static func enable() throws {
         let me = Bundle.main.bundleURL
         guard me.pathExtension == "app" else { throw SwitcherError("Run this from Claude Profile Switcher.app: macOS hands links to apps, not to a loose program.") }
@@ -999,6 +1064,7 @@ enum Router {
         try? p.run()
     }
 
+    /// Takes the handler back every half second for `seconds`.
     static func holdLoop(_ seconds: Double) {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
@@ -1007,6 +1073,8 @@ enum Router {
         }
     }
 
+    /// A few lines on routing: whether it is on, which app opens claude:// links, where other links
+    /// go, and any account waiting to sign in.
     static func statusText() -> String {
         var out = ["Sign-in routing:  \(isOn() ? "on" : "off")",
                    "claude:// links open in: \(handlerName())",
@@ -1036,6 +1104,7 @@ enum Updater {
         return URL(fileURLWithPath: d, isDirectory: true)
     }
 
+    /// Compares two version strings by their leading dotted numbers: -1, 0 or 1.
     static func compare(_ a: String, _ b: String) -> Int {
         func parts(_ v: String) -> [Int] {
             let head = v.prefix { $0.isNumber || $0 == "." }
@@ -1049,6 +1118,7 @@ enum Updater {
         return 0
     }
 
+    /// The SHA-256 listed for `file` in the text of a SHA256SUMS.txt, lower-cased, or nil.
     static func publishedHash(_ sums: String, file: String) -> String? {
         for line in sums.components(separatedBy: .newlines) {
             let parts = line.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1).map(String.init)
@@ -1060,8 +1130,11 @@ enum Updater {
         return nil
     }
 
+    /// The SHA-256 of `data` as lower-case hex.
     static func sha256(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
+    /// Runs the request synchronously with the switcher's User-Agent. Returns the body and the
+    /// final URL after redirects; throws on any status other than 200.
     static func fetch(_ request: URLRequest) throws -> (Data, URL) {
         var req = request
         req.setValue("ClaudeProfileSwitcher/\(switcherVersion) (macOS)", forHTTPHeaderField: "User-Agent")
@@ -1076,6 +1149,8 @@ enum Updater {
         return (got.0 ?? Data(), http.url ?? req.url!)
     }
 
+    /// The newest release's version, from the tag GitHub's releases/latest redirects to, or from
+    /// the local feed's latest-version file.
     static func latestVersion() throws -> String {
         if let dir = localFeed {
             return try String(contentsOf: dir.appendingPathComponent("latest-version"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1088,6 +1163,7 @@ enum Updater {
         return String(tag.dropFirst())
     }
 
+    /// One file of the latest release, or of the local feed.
     static func download(_ name: String) throws -> Data {
         if let dir = localFeed { return try Data(contentsOf: dir.appendingPathComponent(name)) }
         return try fetch(URLRequest(url: URL(string: "https://github.com/\(repo)/releases/latest/download/\(name)")!, timeoutInterval: 180)).0
@@ -1100,6 +1176,8 @@ enum Updater {
         return compare(v, switcherVersion) > 0 ? v : nil
     }
 
+    /// True when the daily update check has not run in the last 24 hours, unless update checks are
+    /// turned off.
     static func isDue() -> Bool {
         if (Settings.load()["UpdateCheck"] as? Bool) == false { return false }
         guard let s = Settings.load()["LastUpdateCheck"] as? String, let last = ISO8601DateFormatter().date(from: s) else { return true }
@@ -1151,20 +1229,24 @@ enum Palette {
         (66, 133, 180), (76, 150, 96), (150, 96, 180), (190, 80, 110),
         (60, 150, 150), (90, 110, 200), (200, 150, 50), (80, 86, 100)]
 
+    /// Any stored number to a palette slot. Swift's % keeps the sign, so a negative value
+    /// typed into settings.json would otherwise index before the start and crash.
+    static func slot(_ i: Int) -> Int { (i % rgb.count + rgb.count) % rgb.count }
+
     /// Palette colour `i`, wrapping around the eight colours.
     static func color(_ i: Int) -> NSColor {
-        let c = rgb[i % rgb.count]
+        let c = rgb[slot(i)]
         return NSColor(srgbRed: c.0 / 255, green: c.1 / 255, blue: c.2 / 255, alpha: 1)
     }
 
     /// A colour picked by the user, else one assigned once, the least used, and kept.
     static func index(for id: String) -> Int {
-        if let v = Settings.map("ChosenColors")[id] as? Int { return v % rgb.count }
+        if let v = Settings.map("ChosenColors")[id] as? Int { return slot(v) }
         var assigned = Settings.map("Colors").compactMapValues { $0 as? Int }
-        if let v = assigned[id] { return v % rgb.count }
+        if let v = assigned[id] { return slot(v) }
         let alive = Set(Profiles.ids())
         var use = Array(repeating: 0, count: rgb.count)
-        for (k, v) in assigned where alive.contains(k) { use[v % rgb.count] += 1 }
+        for (k, v) in assigned where alive.contains(k) { use[slot(v)] += 1 }
         let pick = use.indices.min { use[$0] < use[$1] } ?? 0
         assigned[id] = pick
         try? Settings.set("Colors", assigned)
@@ -1890,7 +1972,7 @@ With no arguments it runs as a menu bar app. From a terminal:
                               Open a claude:// link in one account
   --status                    Sign-in routing and the claude:// handler
   --check-update              Is there a newer switcher?
-  --update                    Install it (checksum verified), then restart the switcher
+  --update                    Install it (checksum verified); reopen the switcher to use it
   --doctor                    What a bug report needs, user name redacted
   --uninstall [--remove-profiles]
                               Remove what the switcher made outside your accounts
@@ -1924,6 +2006,8 @@ func runCommandLine(_ args: [String]) throws -> Bool {
     if args.contains("--version") { print(switcherVersion); return true }
     if let path = value(after: "--claude-path", in: args) {
         guard FileManager.default.fileExists(atPath: path) else { throw SwitcherError("--claude-path points at '\(path)', which does not exist.") }
+        // Remembered for every later launch, so only an app bundle will do.
+        guard Bundle(url: URL(fileURLWithPath: path))?.bundleIdentifier != nil else { throw SwitcherError("--claude-path wants the app itself, such as /Applications/Claude.app; '\(path)' is not an app.") }
         try Settings.set("ClaudePath", URL(fileURLWithPath: path).standardizedFileURL.path)
         if args.count == 2 { print("Using \(path)."); return true }
     }
@@ -1998,7 +2082,8 @@ func runCommandLine(_ args: [String]) throws -> Bool {
     }
     if let mode = value(after: "--open-at-login", in: args) {
         if mode == "on" { try Agents.install(Agents.loginLabel, arguments: ["--in-background"], interval: nil, load: false); print("The switcher opens when you log in.") }
-        else { Agents.remove(Agents.loginLabel); print("The switcher no longer opens at login.") }
+        else if mode == "off" { Agents.remove(Agents.loginLabel); print("The switcher no longer opens at login.") }
+        else { throw SwitcherError("Usage: --open-at-login on|off") }
         return true
     }
     if let name = value(after: "--chats", in: args) {

@@ -48,12 +48,54 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $env:LOCALAPPDATA 'ClaudeProfileSwitcher') -Force | Out-Null
     Assert (@(Get-ProfileList -SkipStatus).Count -eq 3) 'A folder that is not a profile was listed'
 
+    # Add account numbers new accounts after Default, skipping any number in use as a
+    # folder or as another account's name. A typed name that matches nothing lists them all.
+    foreach ($name in @('Get-NextAccountName', 'Resolve-ProfileOrThrow')) {
+        $node = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name}, $true)
+        if (-not $node) { throw "Missing function: $name" }
+        . ([scriptblock]::Create($node.Extent.Text))
+    }
+    Assert ((Get-NextAccountName) -eq 'Account 2') "First new account: $(Get-NextAccountName)"
+    New-Item -ItemType Directory -Path (& $new 'Account 2') -Force | Out-Null
+    [IO.File]::WriteAllText($script:SettingsPath, '{"Labels":{"Work":"Account 3"}}')
+    Assert ((Get-NextAccountName) -eq 'Account 4') "Numbers in use not skipped: $(Get-NextAccountName)"
+    Assert ((Resolve-ProfileOrThrow -Name 'Account 3').Id -eq 'Work') 'Account not found by its name'
+    $msg = ''
+    try { Resolve-ProfileOrThrow -Name 'Nope' | Out-Null } catch { $msg = $_.Exception.Message }
+    Assert ($msg -like "*no Claude profile called 'Nope'*Profiles: Default, Account 2, Busy, Account 3") "Unknown name: $msg"
+    Remove-Item -LiteralPath (& $new 'Account 2'), $script:SettingsPath -Force
+
     # Names already taken in either place are refused.
     Assert ((Test-ProfileName -Name 'Work') -like '*already exists*') 'Existing profile name accepted'
     New-Item -ItemType File -Path (& $new 'Taken') -Force | Out-Null
     Assert ((Test-ProfileName -Name 'Taken') -like '*already taken*') 'Name of an existing file accepted'
     Assert ($null -eq (Test-ProfileName -Name 'Fresh')) 'Free name refused'
     Remove-Item -LiteralPath (& $new 'Taken') -Force
+
+    # Names Windows would refuse or quietly change, as a folder or shortcut name.
+    $rules = [ordered]@{
+        ''              = 'cannot be empty'
+        '   '           = 'cannot be empty'
+        'a/b'           = 'cannot contain'
+        'a:b'           = 'cannot contain'
+        "tab`there"     = 'cannot contain'
+        '.hidden'       = 'cannot start with a dot'
+        'Work.'         = 'end with a dot or space'
+        'Work '         = 'end with a dot or space'
+        'CON'           = 'reserved name'
+        'lpt1.txt'      = 'reserved name'
+        ('x' * 41)      = 'too long'
+        'add ACCOUNT'   = "switcher's own shortcut"
+    }
+    foreach ($name in $rules.Keys) {
+        $why = Test-ProfileName -Name $name
+        Assert ($why -like "*$($rules[$name])*") "Name '$name' gave: $why"
+    }
+    foreach ($name in 'CONSOLE', 'Work 2', "Caf$([char]0xE9)", ('x' * 40), 'Account.1') {
+        Assert ($null -eq (Test-ProfileName -Name $name)) "Valid name '$name' refused: $(Test-ProfileName -Name $name)"
+    }
+    # Renaming a profile to its own name, or a new case of it, is not a clash with itself.
+    Assert ($null -eq (Test-ProfileName -Name 'WORK' -ExceptId 'Work')) 'A profile clashed with its own name'
 
     # The one-time move.
     New-Item -ItemType Directory -Path (& $old 'Running'), (& $old 'Blocked'), (& $old 'Personal'), (& $old 'Stranded') -Force | Out-Null

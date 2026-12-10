@@ -5,7 +5,8 @@
 # Usage: macos/tests/run-tests.sh path/to/ClaudeSwitcher [screenshot-folder]
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-bin="$1"
+bin="${1:-}"
+[ -x "$bin" ] || { echo "Usage: macos/tests/run-tests.sh path/to/ClaudeSwitcher [screenshot-folder]" >&2; exit 2; }
 shots="${2:-}"
 root="$(mktemp -d)/switcher test"
 export CLAUDE_SWITCHER_SUPPORT_DIR="$root/Application Support"
@@ -14,6 +15,15 @@ export CLAUDE_SWITCHER_APP="$root/Fake Apps/Claude.app"
 export CLAUDE_SWITCHER_LAUNCHAGENTS_DIR="$root/LaunchAgents"
 P="$CLAUDE_SWITCHER_SUPPORT_DIR/ClaudeProfiles"
 agent="io.github.priyanshugetrekt.claude-profile-switcher.test"
+# However the run ends (a failed check, Ctrl-C), leave no stand-in Claude running, no
+# test agent loaded in launchd and no temporary folder behind.
+cleanup() {
+    pkill -f "Fake Apps/Claude.app/Contents/MacOS/Claude" 2>/dev/null
+    for a in watchdog login; do launchctl bootout "gui/$(id -u)/$agent.$a" 2>/dev/null; done
+    local tmp="${root%/switcher test}"
+    if [ -n "$tmp" ] && [ "$tmp" != "$root" ]; then rm -rf "$tmp"; fi
+}
+trap cleanup EXIT
 # Edits settings.json: python3 is on every GitHub macOS runner.
 setting() { python3 - "$P/settings.json" "$@" <<'PY'
 import json, sys, os
@@ -98,6 +108,7 @@ sw --launch Default >/dev/null
 check "Default opened" 'wait_open "Default" open'
 check "Default was started without --user-data-dir" 'grep -q "args=\[\]" "$log"'
 check "both show as open" '[ "$(sw --list | grep -c "open (pid")" = 2 ]'
+check "--claude-path refuses a folder that is not an app" '! sw --claude-path "$root/Fake Apps" >/dev/null && ! grep -qs ClaudePath "$P/settings.json"'
 
 echo "== flags and environment per account"
 cat > "$CLAUDE_SWITCHER_SUPPORT_DIR/ClaudeProfiles/settings.json" <<'EOF'
@@ -127,10 +138,12 @@ check "Work is no longer open" 'wait_open "Work" closed'
 check "--quit on a closed account says so" 'sw --quit Work | grep -q "was not open"'
 check "Default is still open" 'sw --list | grep "^Default" | grep -q "open (pid"'
 check "Default cannot be deleted" '! sw --delete Default >/dev/null'
+sw --open-links-in Work >/dev/null
 out="$(sw --delete Work)"
 check "--delete reports it" 'echo "$out" | grep -q "Deleted .Work."'
 check "its folder is gone" '[ ! -d "$CLAUDE_SWITCHER_SUPPORT_DIR/ClaudeProfiles/Account 2" ]'
 check "its label is gone from settings.json" '! grep -q "\"Account 2\"" "$CLAUDE_SWITCHER_SUPPORT_DIR/ClaudeProfiles/settings.json"'
+check "... and so is Open Other Links In, which named it" '! grep -q OpenLinksIn "$P/settings.json"'
 check "an unknown option is refused" '! sw --bogus >/dev/null'
 sw --quit Default >/dev/null
 
@@ -234,6 +247,7 @@ fi
 echo "== open at login, doctor, uninstall"
 sw --open-at-login on >/dev/null
 check "--open-at-login on writes the login agent" '[ -f "$CLAUDE_SWITCHER_LAUNCHAGENTS_DIR/$agent.login.plist" ]'
+check "--open-at-login refuses anything but on or off, and leaves it on" '! sw --open-at-login yes >/dev/null && [ -f "$CLAUDE_SWITCHER_LAUNCHAGENTS_DIR/$agent.login.plist" ]'
 out="$(sw --doctor)"
 echo "$out" | sed "s/^/      /"
 check "--doctor names the version, Claude and the accounts" 'echo "$out" | grep -q "Claude Profile Switcher" && echo "$out" | grep -q "Claude: 9.9.9" && echo "$out" | grep -q "Alpha"'

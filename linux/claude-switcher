@@ -84,6 +84,7 @@ def switcher_command():
 class Settings:
     @staticmethod
     def load():
+        """Reads settings.json; an empty dict when it is missing, unreadable or not a JSON object."""
         try:
             with open(SETTINGS_FILE, encoding="utf-8") as f:
                 d = json.load(f)
@@ -93,6 +94,8 @@ class Settings:
 
     @staticmethod
     def save(d):
+        """Writes the whole dict to settings.json, indented with sorted keys, through an owner-only
+        temporary file that then replaces the old one."""
         PROFILE_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
         tmp = SETTINGS_FILE.with_suffix(".tmp")
         # Owner only from the start: ProfileEnv can hold tokens or proxy passwords, and a
@@ -105,15 +108,18 @@ class Settings:
 
     @staticmethod
     def get(key, default=None):
+        """One top-level value from settings.json, or default when it is not set."""
         return Settings.load().get(key, default)
 
     @staticmethod
     def map(key):
+        """A top-level value that should be a dict (one entry per account), or {} when it is not."""
         v = Settings.load().get(key)
         return v if isinstance(v, dict) else {}
 
     @staticmethod
     def set(key, value):
+        """Stores one top-level value and saves; None removes the key."""
         d = Settings.load()
         if value is None:
             d.pop(key, None)
@@ -123,6 +129,7 @@ class Settings:
 
     @staticmethod
     def set_entry(key, pid, value):
+        """Stores one account's entry in the dict under key and saves; None removes that entry."""
         d = Settings.load()
         m = d.get(key) if isinstance(d.get(key), dict) else {}
         if value is None:
@@ -189,6 +196,8 @@ def claude_version(app):
 
 class Profile:
     def __init__(self, pid_, name, data_dir, pid=None):
+        """An account: its id (the folder name), display name, data folder, and the pid of its
+        running main Claude process, if any."""
         self.id = pid_
         self.name = name
         self.data_dir = Path(data_dir)
@@ -196,6 +205,7 @@ class Profile:
 
     @property
     def is_default(self):
+        """True for the original account, whose data stays in Claude's own folder."""
         return self.id == DEFAULT_ID
 
     @property
@@ -206,15 +216,21 @@ class Profile:
 
 
 def slug(text):
+    """Lower-case letters, digits and dashes for file and window-class names; 'account' when nothing
+    is left."""
     s = re.sub(r"[^A-Za-z0-9]+", "-", text).strip("-").lower()
     return s or "account"
 
 
 def profile_dir(pid_):
+    """The data folder for an account id: Claude's own folder for Default, otherwise one under
+    ClaudeProfiles."""
     return DEFAULT_DATA if pid_ == DEFAULT_ID else PROFILE_ROOT / pid_
 
 
 def profile_ids():
+    """Default first, then every folder in ClaudeProfiles not starting with a dot, in natural order
+    (Account 2 before Account 10)."""
     ids = [DEFAULT_ID]
     try:
         dirs = [p.name for p in PROFILE_ROOT.iterdir() if p.is_dir() and not p.name.startswith(".")]
@@ -225,6 +241,8 @@ def profile_ids():
 
 
 def list_profiles(status=True):
+    """Every account with its label from settings.json; with status, also the pid of each one that
+    is open."""
     labels = {k: v for k, v in Settings.map("Labels").items() if isinstance(v, str)}
     ids = profile_ids()
     running = running_map(ids) if status else {}
@@ -232,6 +250,8 @@ def list_profiles(status=True):
 
 
 def resolve(name, status=True):
+    """Finds an account by folder id, then by exact name, then by name ignoring case; None when
+    nothing matches."""
     allp = list_profiles(status)
     for test in (lambda p: p.id == name, lambda p: p.name == name, lambda p: p.name.lower() == name.lower()):
         for p in allp:
@@ -241,6 +261,7 @@ def resolve(name, status=True):
 
 
 def resolve_or_throw(name):
+    """Like resolve, but raises SwitcherError listing the known names when nothing matches."""
     p = resolve(name)
     if p:
         return p
@@ -249,6 +270,9 @@ def resolve_or_throw(name):
 
 
 def validate_name(raw, except_id):
+    """Why raw cannot be used as an account name, or None when it can. except_id is the account
+    being renamed, whose own id and name do not count as taken; None means a new account, which
+    also needs its folder name to be free."""
     name = raw.strip()
     if not name:
         return "Name cannot be empty."
@@ -256,6 +280,9 @@ def validate_name(raw, except_id):
         return "Name is too long (40 characters max)."
     if name.startswith(".") or "/" in name or ":" in name or "\0" in name:
         return "Name cannot start with a dot or contain / or :."
+    if any(ord(c) < 32 or ord(c) == 127 for c in name):
+        # A line break would end the Name= line of its .desktop launcher and start another.
+        return "Name cannot contain line breaks or other control characters."
     for p in list_profiles(False):
         if p.id != except_id and (p.id == name or p.name == name):
             return "A profile named '%s' already exists." % name
@@ -265,6 +292,7 @@ def validate_name(raw, except_id):
 
 
 def next_account_name():
+    """The first free name of the form 'Account N', counting from 2, for a new account."""
     n = 2
     while validate_name("Account %d" % n, None):
         n += 1
@@ -274,6 +302,7 @@ def next_account_name():
 # -------------------------------------------------------------------- running accounts --
 
 def _processes():
+    """Yields (pid, argv) for each process in /proc whose command line can be read and is not empty."""
     for d in os.listdir("/proc"):
         if not d.isdigit():
             continue
@@ -290,6 +319,7 @@ def _processes():
 
 
 def _norm(path):
+    """The path with symlinks resolved and normalised, so two spellings of one folder compare equal."""
     return os.path.normpath(os.path.realpath(path))
 
 
@@ -326,6 +356,7 @@ def running_map(ids):
 
 
 def pid_alive(pid):
+    """True while the process exists and is not a zombie; one owned by another user counts as alive."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -342,6 +373,8 @@ def pid_alive(pid):
 # ------------------------------------------------------------------------------ launcher --
 
 def split_args(s):
+    """Splits a typed line of flags into arguments at whitespace. Single or double quotes group
+    words and are dropped; an empty pair of quotes gives an empty argument."""
     out, cur, quote, anything = [], "", None, False
     for ch in s:
         if quote:
@@ -364,6 +397,8 @@ def split_args(s):
 
 
 def extra_args(pid_):
+    """The account's extra launch flags from ProfileArgs: a stored list as is, or a typed string
+    split into arguments."""
     v = Settings.map("ProfileArgs").get(pid_)
     if isinstance(v, list):
         return [str(a) for a in v]
@@ -376,6 +411,8 @@ ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def profile_env(pid_):
+    """The account's environment variables from ProfileEnv as strings, skipping names that are not
+    valid variable names."""
     m = Settings.map("ProfileEnv").get(pid_)
     if not isinstance(m, dict):
         return {}
@@ -383,6 +420,8 @@ def profile_env(pid_):
 
 
 def launch_command(app, profile, trailing=()):
+    """The argv that starts Claude for this account: its own --user-data-dir and --class unless it
+    is Default, then its extra flags, then trailing."""
     cmd = [app]
     if not profile.is_default:
         cmd += ["--user-data-dir=%s" % profile.data_dir, "--class=%s" % profile.wm_class]
@@ -390,6 +429,9 @@ def launch_command(app, profile, trailing=()):
 
 
 def spawn(cmd, env_extra=None):
+    """Starts cmd detached from the switcher, in the home folder with no stdin or output, with
+    env_extra added to the environment. The switcher's own CLAUDE_SWITCHER_* test and override
+    variables are dropped unless env_extra sets them."""
     env = dict(os.environ)
     env.update(env_extra or {})
     # Our test and override variables are for the switcher, not for Claude.
@@ -428,6 +470,7 @@ def start(profile):
 
 
 def wait_gone(pid, seconds):
+    """Checks every 0.2 s until the process is gone or seconds have passed; True when it went."""
     end = time.time() + seconds
     while time.time() < end:
         if not pid_alive(pid):
@@ -437,6 +480,9 @@ def wait_gone(pid, seconds):
 
 
 def stop(profile, grace=8):
+    """Quits the account's Claude with SIGTERM, then SIGKILL if it is still there after grace
+    seconds. False when it was not open, True once it is gone; raises SwitcherError when it will
+    not quit."""
     if not profile.pid:
         return False
     pid = profile.pid
@@ -456,6 +502,7 @@ def stop(profile, grace=8):
 
 
 def restart(profile):
+    """Quits the account if it is open, then starts it again."""
     if profile.pid:
         stop(profile)
         time.sleep(0.5)
@@ -466,6 +513,8 @@ def restart(profile):
 # ------------------------------------------------------------------------------ accounts --
 
 def add_account():
+    """Makes the folder for the next free 'Account N', opens Claude in it to sign in, refreshes the
+    app menu launchers and returns the new profile."""
     name = next_account_name()
     d = PROFILE_ROOT / name
     d.mkdir(parents=True, exist_ok=True)
@@ -476,6 +525,8 @@ def add_account():
 
 
 def rename_account(p, raw):
+    """Changes the account's label; the folder stays. Naming it back to its folder id drops the
+    label. Raises SwitcherError for a name that cannot be used."""
     name = raw.strip()
     err = validate_name(name, p.id)
     if err:
@@ -485,6 +536,9 @@ def rename_account(p, raw):
 
 
 def delete_account(p):
+    """Quits the account if it is open, deletes its folder and its entries in settings.json, and
+    removes its launcher. Refuses Default and anything that is not a direct child of
+    ClaudeProfiles."""
     if p.is_default:
         raise SwitcherError("The Default profile is your original Claude and cannot be deleted here.")
     d = Path(os.path.normpath(str(p.data_dir)))
@@ -568,18 +622,26 @@ class Launchers:
 
     @staticmethod
     def installed():
+        """True when the switcher's own app menu entry exists, which is how launchers count as
+        turned on."""
         return MAIN_DESKTOP.exists()
 
     @staticmethod
     def account_file(pid_):
+        """The .desktop file that holds one account's app menu entry."""
         return APPS_DIR / ("claude-profile-%s.desktop" % slug(pid_))
 
     @staticmethod
     def icon_name(pid_):
+        """The icon name of one account's badge, as its .desktop file refers to it."""
         return "claude-profile-" + slug(pid_)
 
     @staticmethod
     def write_all():
+        """Writes the switcher's icon, each extra account's badge icon and .desktop file, and the
+        switcher's own entry with an Open action per account (Default included) plus Add Account.
+        Then deletes the .desktop files of accounts that are gone and refreshes the desktop
+        database when it can."""
         APPS_DIR.mkdir(parents=True, exist_ok=True)
         ICONS_DIR.mkdir(parents=True, exist_ok=True)
         (ICONS_DIR / "claude-profile-switcher.svg").write_text(APP_ICON_SVG, encoding="utf-8")
@@ -621,11 +683,13 @@ class Launchers:
 
     @staticmethod
     def update_caches():
+        """Runs update-desktop-database on the applications folder when it is installed."""
         if shutil.which("update-desktop-database"):
             subprocess.run(["update-desktop-database", str(APPS_DIR)], capture_output=True)
 
     @staticmethod
     def refresh():
+        """Rewrites the launchers when they are turned on, ignoring file errors."""
         if Launchers.installed():
             try:
                 Launchers.write_all()
@@ -634,6 +698,7 @@ class Launchers:
 
     @staticmethod
     def remove_one(pid_):
+        """Deletes one account's .desktop file and badge icon, then rewrites the rest."""
         for f in (Launchers.account_file(pid_), ICONS_DIR / (Launchers.icon_name(pid_) + ".svg")):
             if f.exists():
                 f.unlink()
@@ -641,6 +706,8 @@ class Launchers:
 
     @staticmethod
     def remove_all():
+        """Deletes every claude-profile-* .desktop and icon file the switcher made, except the
+        sign-in router's entry, and returns how many went."""
         removed = 0
         for f in list(APPS_DIR.glob("claude-profile-*.desktop")) + list(ICONS_DIR.glob("claude-profile-*.svg")):
             if f.name != ROUTER_DESKTOP.name:
@@ -654,11 +721,14 @@ class Launchers:
 
 class Chat:
     def __init__(self, file, account, org, title, folder, updated):
+        """One Claude Code chat: its JSON file, the account and organisation folder names it sits
+        under, its title, the name of its working folder, and its modification time."""
         self.file, self.account, self.org = file, account, org
         self.title, self.folder, self.updated = title, folder, updated
 
     @property
     def id(self):
+        """The chat's id: its file name without local_ and .json."""
         return self.file.stem[len("local_"):]
 
 
@@ -669,6 +739,7 @@ class Chats:
 
     @staticmethod
     def _subdirs(p):
+        """The folders directly inside p, or [] when it cannot be read."""
         try:
             return [d for d in p.iterdir() if d.is_dir()]
         except OSError:
@@ -676,10 +747,13 @@ class Chats:
 
     @staticmethod
     def root(profile):
+        """The account's claude-code-sessions folder."""
         return profile.data_dir / "claude-code-sessions"
 
     @staticmethod
     def _first(obj, keys):
+        """The value of the first of keys that holds a non-blank string in obj, stripped; None
+        otherwise."""
         for k in keys:
             v = obj.get(k) if isinstance(obj, dict) else None
             if isinstance(v, str) and v.strip():
@@ -688,6 +762,8 @@ class Chats:
 
     @staticmethod
     def list(profile):
+        """Every chat in the account, newest first. A chat found under more than one account folder
+        is listed once, by its newest copy."""
         found = {}
         for account in Chats._subdirs(Chats.root(profile)):
             for org in Chats._subdirs(account):
@@ -708,6 +784,8 @@ class Chats:
 
     @staticmethod
     def store(profile):
+        """The organisation folder modified most recently, where copied chats go; None when there is
+        none yet."""
         orgs = [o for a in Chats._subdirs(Chats.root(profile)) for o in Chats._subdirs(a)]
         return max(orgs, key=lambda o: o.stat().st_mtime) if orgs else None
 
@@ -725,6 +803,7 @@ class Chats:
 
     @staticmethod
     def no_store_message(p):
+        """The message shown when an account has no chat folder to copy into yet."""
         return ("'%s' has not used Claude Code yet, so there is nowhere to put the chats. Open it, sign in, "
                 "visit the Code tab once, then try again." % p.name)
 
@@ -749,22 +828,30 @@ class Router:
 
     @staticmethod
     def is_on():
+        """True when sign-in routing is turned on in settings.json."""
         return Settings.get("SignInRouting") is True
 
     @staticmethod
     def log(msg):
+        """Appends a timestamped line to router.log."""
         append_line(Router.LOG, msg)
 
     @staticmethod
     def is_safe(link):
+        """True for a claude:// link of at most 2048 characters made only of characters a URI may
+        hold."""
         return isinstance(link, str) and len(link) <= 2048 and bool(Router.SAFE.match(link))
 
     @staticmethod
     def is_sign_in(link):
+        """True for a sign-in callback: claude://login/... or claude://claude.ai/sso-callback."""
         return bool(Router.SIGN_IN.match(link))
 
     @staticmethod
     def signed_in(data_dir):
+        """Whether the account in data_dir is signed in, judged from which keys its config.json has
+        and how long the token cache is, never from the token itself. None when the file is
+        missing or unreadable."""
         try:
             obj = json.loads((Path(data_dir) / "config.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -779,11 +866,13 @@ class Router:
 
     @staticmethod
     def set_pending(pid_, minutes=15):
+        """Records that this account is waiting for a sign-in, for the next minutes."""
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         Router.PENDING.write_text(json.dumps({"Profile": pid_, "Expires": time.time() + minutes * 60}), encoding="utf-8")
 
     @staticmethod
     def clear_pending():
+        """Forgets the account waiting for a sign-in, if any."""
         try:
             Router.PENDING.unlink()
         except OSError:
@@ -791,6 +880,8 @@ class Router:
 
     @staticmethod
     def pending():
+        """The id of the account waiting for a sign-in, or None; an expired or unreadable record is
+        deleted."""
         if not Router.PENDING.exists():
             return None
         try:
@@ -804,6 +895,9 @@ class Router:
 
     @staticmethod
     def select(profiles, signed, pending, front):
+        """Picks the account a sign-in is for, as (profile, reason): the pending account, else the
+        only open one that is signed out, else the open one whose pid is front. Default is never
+        picked; None means none qualified."""
         if pending:
             for p in profiles:
                 if p.id == pending and not p.is_default:
@@ -837,6 +931,8 @@ class Router:
 
     @staticmethod
     def other_link_target():
+        """The account Open Other Links In names, or None when that is unset, Default, or no longer
+        exists."""
         pid_ = Settings.get("OpenLinksIn")
         if not isinstance(pid_, str) or pid_ == DEFAULT_ID:
             return None
@@ -845,6 +941,8 @@ class Router:
 
     @staticmethod
     def deliver(link, target):
+        """Hands link to target by starting its Claude with the link as an argument, which Electron
+        passes to the copy already open there. Returns how, for the log."""
         app = require_claude()
         if not target.is_default:
             target.data_dir.mkdir(parents=True, exist_ok=True)
@@ -853,6 +951,10 @@ class Router:
 
     @staticmethod
     def handle(link):
+        """What the switcher does with a claude:// link from the desktop. Refuses unsafe links. With
+        routing off, or for a link that is not a sign-in and has no Open Other Links In account,
+        it goes to Default; otherwise to the account select picks, falling back to Default. With
+        routing on, it then keeps watching the handler."""
         if not Router.is_safe(link):
             Router.log("Refused a claude:// link that failed validation.")
             return
@@ -1036,6 +1138,8 @@ class Router:
 
     @staticmethod
     def status_text():
+        """A few lines on routing: whether it is on, what opens claude:// links, where other links
+        go, and any account waiting to sign in."""
         other = Router.other_link_target()
         lines = ["Sign-in routing:  %s" % ("on" if Router.is_on() else "off"),
                  "claude:// links open in: %s" % (Router.handler() or "nothing set"),
@@ -1063,11 +1167,14 @@ class Updater:
 
     @staticmethod
     def feed():
+        """A local folder standing in for the release (CLAUDE_SWITCHER_RELEASE_DIR, for the tests),
+        or None."""
         d = os.environ.get("CLAUDE_SWITCHER_RELEASE_DIR", "")
         return Path(d) if d else None
 
     @staticmethod
     def compare(a, b):
+        """Compares two version strings by their leading dotted numbers: -1, 0 or 1."""
         def parts(v):
             head = re.match(r"[0-9.]*", v).group(0)
             return [int(x) if x.isdigit() else 0 for x in head.split(".") if x != ""]
@@ -1086,6 +1193,8 @@ class Updater:
 
     @staticmethod
     def latest_version():
+        """The newest release's version, from the tag GitHub's releases/latest redirects to, or from
+        the local feed's latest-version file."""
         f = Updater.feed()
         if f:
             return (f / "latest-version").read_text(encoding="utf-8").strip()
@@ -1098,6 +1207,7 @@ class Updater:
 
     @staticmethod
     def download(name):
+        """One file of the latest release as bytes, or of the local feed."""
         f = Updater.feed()
         if f:
             return (f / name).read_bytes()
@@ -1106,6 +1216,7 @@ class Updater:
 
     @staticmethod
     def published_hash(sums, name):
+        """The SHA-256 listed for name in the text of a SHA256SUMS.txt, lower-cased, or None."""
         for line in sums.splitlines():
             m = re.match(r"^\s*([0-9a-fA-F]{64})\s+\*?(.+?)\s*$", line)
             if m and m.group(2) == name:
@@ -1114,6 +1225,8 @@ class Updater:
 
     @staticmethod
     def check():
+        """Notes the time of this check in settings.json, then returns the newer version available,
+        or None."""
         try:
             Settings.set("LastUpdateCheck", now_iso())
         except OSError:
@@ -1123,6 +1236,8 @@ class Updater:
 
     @staticmethod
     def is_due():
+        """True when the daily update check has not run in the last 24 hours, unless update checks
+        are turned off."""
         if Settings.get("UpdateCheck") is False:
             return False
         last = Settings.get("LastUpdateCheck")
@@ -1134,6 +1249,9 @@ class Updater:
 
     @staticmethod
     def install():
+        """Replaces this script with the latest release once it matches the published checksum, is
+        newer and compiles. Returns the new version, or None when this one is current; raises
+        SwitcherError when the script cannot be written here (a .deb install) or a check fails."""
         target = switcher_command()
         if not os.access(target, os.W_OK) or not os.access(os.path.dirname(target), os.W_OK):
             raise SwitcherError("%s belongs to the system (a .deb install). Install the new "
@@ -1764,6 +1882,8 @@ def run_gui(snapshot=None, appearance=None, snapshot_edit=None):
 
 
 def parse_env(text):
+    """Parses NAME=value lines into (dict, bad lines). Blank lines and # comments are skipped; a
+    line with no = or an invalid name goes into the bad list."""
     env, bad = {}, []
     for raw in text.splitlines():
         line = raw.strip()
@@ -1930,7 +2050,9 @@ def main(argv):
         if o.color is not None:
             if p.is_default:
                 raise SwitcherError("The Default profile keeps Claude's own icon.")
-            Settings.set_entry("ChosenColors", p.id, o.color % len(PALETTE))
+            if not 0 <= o.color < len(PALETTE):
+                raise SwitcherError("--color takes 0 to %d. Nothing was saved." % (len(PALETTE) - 1))
+            Settings.set_entry("ChosenColors", p.id, o.color)
         if o.flags is not None:
             Settings.set_entry("ProfileArgs", p.id, o.flags.strip() or None)
         if o.clear_env or o.env:

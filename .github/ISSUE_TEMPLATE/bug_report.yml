@@ -9,9 +9,9 @@ body:
         so please fill in as much as you can.
 
         **Before you paste anything:** profile paths and the error log both contain your
-        Windows username, for example `C:\Users\yourname\AppData\...`. Issues here are
-        public and permanent. Please replace your username with `USERNAME` in anything you
-        paste. Nothing about this tool needs your real one.
+        user name, for example `C:\Users\yourname\AppData\...` or `/home/yourname/...`.
+        Issues here are public and permanent. Please replace your username with `USERNAME`
+        in anything you paste. Nothing about this tool needs your real one.
 
   - type: textarea
     id: what-happened
@@ -30,21 +30,24 @@ body:
     attributes:
       label: Which Claude desktop build
       description: |
-        If you are unsure, run this and pick based on whether it returns anything:
+        On Windows, if you are unsure, run this and pick based on whether it returns anything:
         `Get-AppxPackage -Name Claude`
       options:
         - Store / Microsoft Store (MSIX)
         - Installed from an installer
+        - macOS (Claude.app)
+        - Linux, Anthropic's claude-desktop package
+        - Linux, claude-desktop-unofficial
         - Not sure
     validations:
       required: true
 
   - type: input
-    id: windows
+    id: os
     attributes:
-      label: Windows version
-      description: "Run: `winver`, or `[System.Environment]::OSVersion.Version`"
-      placeholder: Windows 11 24H2
+      label: Operating system and version
+      description: "Windows: run `winver`. macOS: Apple menu > About This Mac. Linux: the distribution and release."
+      placeholder: Windows 11 24H2, macOS 15.1 or Ubuntu 24.04
     validations:
       required: true
 
@@ -65,4 +68,15 @@ body:
         Contents of `%LOCALAPPDATA%\ClaudeProfiles\switcher-error.log`, if there is
         anything in it. Leave blank if the file does not exist.
         This file contains file paths, so replace your username with `USERNAME` first.
+      render: text
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Diagnostics
+      description: |
+        The switcher's version, Claude's, each account's state and recent log lines, with
+        your user name already replaced. Windows: `.\ClaudeSwitcher.ps1 -Doctor` or the
+        tray's Copy diagnostics. macOS: `"/Applications/Claude Profile Switcher.app/Contents/MacOS/ClaudeSwitcher" --doctor`.
+        Linux: `claude-switcher --doctor`.
       render: text

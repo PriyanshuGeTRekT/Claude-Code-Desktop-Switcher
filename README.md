@@ -274,8 +274,9 @@ quick actions when you right-click the switcher in the dock.
   each sign-in to the account waiting for it.
 - Your original account is Claude's own `~/.config/Claude`. Extra accounts live in
   `~/.config/ClaudeProfiles/<name>`, with the same `settings.json` keys as everywhere else.
-- The window needs GTK 3 for Python (`python3-gi`), which Ubuntu and Debian desktops include.
-  Everything also works from the command line.
+- The window needs GTK 3 for Python with cairo (`python3-gi`, `python3-gi-cairo`), which the
+  .deb pulls in and Ubuntu and Debian desktops usually include. Everything also works from the
+  command line.
 
 Claude for Linux is a beta from Anthropic. The switcher is tested on every change on Ubuntu
 against a stand-in Claude that behaves like Electron, but not yet against the real beta.
@@ -337,7 +338,7 @@ Names can be an account's label or its folder name.
 | `--quit Work` / `--restart Work` | Quit its Claude / quit it and open it again |
 | `--list` | Accounts and which are open |
 | `--rename Work Client` / `--delete Work` | Rename (folder and sign-in stay) / delete |
-| `--edit Work --color 2 --flags=--lang=en-GB --env K=V` | Change colour, flags or variables |
+| `--edit Work --name Client --color 2 --flags=--lang=en-GB --env K=V` | Change name, colour, flags or variables; `--clear-env` drops the variables |
 | `--chats Work` / `--transfer Work Personal --all` | List Claude Code chats / copy them to another account |
 | `--install-launchers` / `--remove-launchers` | Put each account in the app menu, or take them out |
 | `--route-sign-ins` / `--revert` / `--status` | Sign-in routing on, off, and its state |
