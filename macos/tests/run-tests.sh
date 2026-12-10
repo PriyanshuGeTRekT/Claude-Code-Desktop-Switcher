@@ -88,9 +88,18 @@ rm -f "$log"
 
 echo "== command line"
 check "--version prints the version" '[[ "$(sw --version)" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]'
+check "--help prints the usage" 'sw --help | grep -q "^  --list "'
+check "--claude-path to a missing app is refused" '! sw --claude-path "$root/Nowhere/Claude.app" >/dev/null'
+# A refusal must exit non-zero and say why. Not "sw ... | grep": under pipefail the
+# expected non-zero exit would fail the pipeline even when the message matches.
+refused() { local msg="$1" out; shift; out="$(sw "$@")" && return 1; echo "$out" | grep -qF -- "$msg"; }
+check "--open-link refuses anything but a claude:// link" 'refused "not a claude:// link" --open-link "https://example.com/x"'
+check "--rename refuses a name with a slash" 'refused "cannot start with a dot or contain /" --rename Default "a/b"'
+check "--transfer refuses the same account twice" 'refused "Pick two different accounts" --transfer Default Default'
 mkdir -p "$root/Not An App.framework/Resources"
 printf '%s' '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>io.example.framework</string><key>CFBundlePackageType</key><string>FMWK</string></dict></plist>' > "$root/Not An App.framework/Resources/Info.plist"
 check "--claude-path to a bundle that is not an app is refused" '! sw --claude-path "$root/Not An App.framework" >/dev/null'
+check "... and none of that wrote any settings" '[ ! -f "$P/settings.json" ]'
 out="$(sw --list)"
 check "--list shows only Default at first" '[ "$(echo "$out" | wc -l | tr -d " ")" = 1 ] && echo "$out" | grep -q "^Default"'
 out="$(sw --add-account)"
