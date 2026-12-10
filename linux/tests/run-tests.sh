@@ -208,6 +208,8 @@ out="$(sw --doctor)"
 echo "$out" | sed "s/^/      /"
 check "--doctor names the version, the accounts and routing" 'echo "$out" | grep -q "Claude Profile Switcher .* (Linux)" && echo "$out" | grep -q "Alpha" && echo "$out" | grep -q "routing:  on"'
 check "--doctor leaves out the user name" '! echo "$out" | grep -qiw "$(id -un)"'
+check "... but not from inside other words" 'USER=switch sw --doctor | grep -q "^Claude Profile Switcher "'
+check "... nor from a name joined to it with an underscore" '[ "$(USER=pi "$py" -c "import importlib.machinery as m, importlib.util as u, sys; l=m.SourceFileLoader(\"cs\", sys.argv[1]); s=u.spec_from_loader(\"cs\", l); c=u.module_from_spec(s); l.exec_module(c); print(c.redact(\"/home/pi/x pi_backup pid\"))" "$src")" = "/home/<user>/x pi_backup pid" ]'
 out="$(sw --uninstall)"
 check "--uninstall gives links back and removes the launchers" 'grep -q "^x-scheme-handler/claude=claude-desktop.desktop$" "$XDG_CONFIG_HOME/mimeapps.list" && ! ls "$APPS"/claude-profile-* >/dev/null 2>&1'
 check "... and keeps the accounts" '[ -d "$P/Alpha" ] && [ -f "$P/settings.json" ] && echo "$out" | grep -q "remove-profiles"'
