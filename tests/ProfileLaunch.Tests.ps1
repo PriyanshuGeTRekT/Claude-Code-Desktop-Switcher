@@ -48,6 +48,13 @@ Invoke-WithProfileEnv -Id 'Work' { Assert ($null -eq [Environment]::GetEnvironme
 
 # Extra flags per account.
 Assert ((Get-ProfileArgs -Id 'Work') -eq '') 'Flags without a setting'
+# A list item ending in a backslash and a line break: the break becomes a space, so the
+# backslash no longer stands before the closing quote and stays single.
+$script:Settings = @{ ProfileArgs = [pscustomobject]@{ Work = @("C:\my dir\`n") } }
+Assert ((Get-ProfileArgs -Id 'Work') -eq '"C:\my dir\ "') "Backslash before a final line break doubled: $(Get-ProfileArgs -Id 'Work')"
+$script:Settings = @{ ProfileArgs = [pscustomobject]@{ Work = @('C:\my dir\') } }
+Assert ((Get-ProfileArgs -Id 'Work') -eq '"C:\my dir\\"') 'Backslash before the closing quote not doubled'
+$script:Settings = @{}
 $script:Settings = @{ ProfileArgs = [pscustomobject]@{ Work = '--enable-logging --v=1' } }
 Assert ((Get-ProfileArgs -Id 'Work') -eq '--enable-logging --v=1') 'String flags changed'
 Assert ((Get-ProfileArgs -Id 'Other') -eq '') 'Flags leaked to another profile'

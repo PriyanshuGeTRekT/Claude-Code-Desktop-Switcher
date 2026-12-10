@@ -707,8 +707,9 @@ class Launchers:
 
     @staticmethod
     def remove_all():
-        """Deletes every claude-profile-* .desktop and icon file the switcher made, except the
-        sign-in router's entry, and returns how many went."""
+        """Deletes every claude-profile-*.desktop file in the applications folder and every
+        claude-profile-*.svg icon, except the sign-in router's entry, and returns how many went.
+        It goes by that name pattern alone, which is the switcher's own prefix."""
         removed = 0
         for f in list(APPS_DIR.glob("claude-profile-*.desktop")) + list(ICONS_DIR.glob("claude-profile-*.svg")):
             if f.name != ROUTER_DESKTOP.name:
@@ -953,9 +954,10 @@ class Router:
     @staticmethod
     def handle(link):
         """What the switcher does with a claude:// link from the desktop. Refuses unsafe links. With
-        routing off, or for a link that is not a sign-in and has no Open Other Links In account,
-        it goes to Default; otherwise to the account select picks, falling back to Default. With
-        routing on, it then keeps watching the handler."""
+        routing off it goes to Default. A link that is not a sign-in goes to the Open Other Links
+        In account when one is set, else to Default. A sign-in goes to the account select picks,
+        else to Default. Anything that fails falls back to Default. With routing on, it then
+        keeps watching the handler."""
         if not Router.is_safe(link):
             Router.log("Refused a claude:// link that failed validation.")
             return

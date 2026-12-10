@@ -53,8 +53,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - **Environment variables per account** (#11) with `ProfileEnv` in `settings.json`.
-- **Launch flags per account** (#8) with `ProfileArgs`, used by every launch path.
-- `-OpenLink <url> -Account <name>` opens one `claude://` link in a chosen account; `-OpenLinksIn <name>` remembers an account for every non-sign-in link (#8).
+- **Launch flags per account** (#8) with `ProfileArgs`, used whenever the switcher starts `Claude.exe` itself. On the Store build the original account starts through the shell, which takes no flags, and an account that is already open keeps the flags it started with.
+- `-OpenLink <url> -Account <name>` opens one `claude://` link in a chosen account; `-OpenLinksIn <name>` remembers an account for every non-sign-in link once sign-in routing is on (#8).
 
 ### Fixed
 - Under PowerShell 7, a variable set for one account's launch was left behind, empty, in the switcher's process.

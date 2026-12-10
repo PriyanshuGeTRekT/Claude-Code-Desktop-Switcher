@@ -9,7 +9,8 @@ version="$(sed -n 's/^let switcherVersion = "\(.*\)"$/\1/p' "$here/ClaudeSwitche
 
 app="$out/Claude Profile Switcher.app"
 # Clear only what this script makes: the output folder may be one that holds other files.
-rm -rf "$app" "$out/ClaudeProfileSwitcher-macOS.zip" "$out/AppIcon.iconset" "$out/ClaudeSwitcher"
+rm -rf "$app" "$out/ClaudeProfileSwitcher-macOS.zip" "$out/AppIcon.iconset" "$out/ClaudeSwitcher" \
+       "$out/ClaudeSwitcher-arm64" "$out/ClaudeSwitcher-x86_64"
 mkdir -p "$out"
 for arch in arm64 x86_64; do
     swiftc -O -target "$arch-apple-macos12.0" -framework AppKit \

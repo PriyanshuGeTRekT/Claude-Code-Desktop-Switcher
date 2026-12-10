@@ -88,6 +88,9 @@ rm -f "$log"
 
 echo "== command line"
 check "--version prints the version" '[[ "$(sw --version)" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]'
+mkdir -p "$root/Not An App.framework/Resources"
+printf '%s' '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>io.example.framework</string><key>CFBundlePackageType</key><string>FMWK</string></dict></plist>' > "$root/Not An App.framework/Resources/Info.plist"
+check "--claude-path to a bundle that is not an app is refused" '! sw --claude-path "$root/Not An App.framework" >/dev/null'
 out="$(sw --list)"
 check "--list shows only Default at first" '[ "$(echo "$out" | wc -l | tr -d " ")" = 1 ] && echo "$out" | grep -q "^Default"'
 out="$(sw --add-account)"

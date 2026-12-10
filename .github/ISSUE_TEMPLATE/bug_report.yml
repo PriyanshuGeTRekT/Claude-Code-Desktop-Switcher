@@ -54,10 +54,12 @@ body:
   - type: textarea
     id: list-output
     attributes:
-      label: Output of -List
+      label: Output of -List (Windows) or --list (macOS, Linux)
       description: |
-        Run: `.\ClaudeSwitcher.ps1 -List`
-        Replace your Windows username with `USERNAME` before pasting.
+        Windows: `.\ClaudeSwitcher.ps1 -List`
+        macOS: `"/Applications/Claude Profile Switcher.app/Contents/MacOS/ClaudeSwitcher" --list`
+        Linux: `claude-switcher --list`
+        Replace your username with `USERNAME` before pasting.
       render: text
 
   - type: textarea
@@ -65,9 +67,11 @@ body:
     attributes:
       label: Error log
       description: |
-        Contents of `%LOCALAPPDATA%\ClaudeProfiles\switcher-error.log`, if there is
-        anything in it. Leave blank if the file does not exist.
-        This file contains file paths, so replace your username with `USERNAME` first.
+        Windows: the contents of `%LOCALAPPDATA%\ClaudeProfiles\switcher-error.log`, if there
+        is anything in it. macOS and Linux keep their logs in `ClaudeProfiles/.switcher/`
+        (router.log, update.log, watchdog.log on macOS), and `--doctor` below includes the
+        recent lines, so this can stay blank there.
+        These files contain file paths, so replace your username with `USERNAME` first.
       render: text
 
   - type: textarea
