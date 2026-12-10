@@ -53,6 +53,15 @@ if ($me) {
     Assert ($hidden -notmatch [regex]::Escape($me) -and $hidden -eq 'C:\Users\<user>\AppData and c:\users\<user>\x and <user>') "Redaction: $hidden"
 }
 Assert ((Hide-UserName -Text 'nothing personal') -eq 'nothing personal') 'Text without the name should be untouched'
+# A profile folder named differently from the account (renamed since) is hidden as well.
+$savedUser = $env:USERNAME; $savedProfile = $env:USERPROFILE
+try {
+    $env:USERNAME = 'newname'; $env:USERPROFILE = 'C:\Users\oldname'
+    $hidden = Hide-UserName -Text 'C:\Users\oldname\AppData for newname'
+    Assert ($hidden -eq 'C:\Users\<user>\AppData for <user>') "Profile folder not hidden: $hidden"
+    $env:USERNAME = 'ann'; $env:USERPROFILE = 'C:\Users\anna'
+    Assert ((Hide-UserName -Text 'C:\Users\anna\x') -eq 'C:\Users\<user>\x') 'A longer folder name was only partly hidden'
+} finally { $env:USERNAME = $savedUser; $env:USERPROFILE = $savedProfile }
 
 # Log tails: a missing log is said so, not an error.
 Remove-Item Function:\Test-Path   # the real one from here on
