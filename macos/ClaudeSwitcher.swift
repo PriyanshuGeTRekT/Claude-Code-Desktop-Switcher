@@ -1777,6 +1777,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var availableUpdate: String?
     private var updating = false
 
+    /// Sets up the menu bar item and the accounts window, and listens for a second copy asking to
+    /// show it. Shows the window unless started at login or to open a link, then starts a 5 s
+    /// upkeep timer that takes back the claude:// handler and looks for updates once a day.
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let img = NSImage(systemSymbolName: "person.2.circle", accessibilityDescription: "Claude accounts") {
@@ -1810,6 +1813,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         upkeep?.fire()
     }
 
+    /// Routes each claude:// link macOS hands the app, on a background queue.
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme?.lowercased() == Router.scheme {
             let link = url.absoluteString
@@ -1817,13 +1821,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Opening the app again shows the accounts window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         accounts.show()
         return true
     }
 
+    /// Keeps running in the menu bar after the window closes.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// Rebuilds the menu each time it opens: the accounts (Command-1 to 9), Add Account, Quit
+    /// Account for open ones, Show Accounts, Open at Login, sign-in routing with Open Other Links
+    /// In, updates, and Quit.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let profiles = Profiles.list()
