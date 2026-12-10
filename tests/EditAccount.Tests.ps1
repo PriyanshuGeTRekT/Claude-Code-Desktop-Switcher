@@ -58,4 +58,9 @@ Assert ((Get-ProfileColorIndex -Id 'Work') -eq (13 % $script:Palette.Count)) 'In
 Set-ProfileMapEntry -Setting 'ChosenColors' -Id 'Work' -Value $null
 Assert ((Get-ProfileColorIndex -Id 'Work') -eq $auto -and (Get-ProfileAumid -Target $work) -eq $before) 'Removing the pick should restore the automatic colour and identity'
 
+# A new automatic colour avoids one picked by hand, not only the automatic ones.
+$script:Settings = @{}
+Set-ProfileChosenColor -Id 'Work' -Index 0
+Assert ((Get-ProfileColorIndex -Id 'Personal') -ne 0) 'New profile given the colour another profile picked'
+
 Write-Output 'PASS: environment lines (values with =, comments, invalid names reported, round trips), per-profile maps (set, remove), colours (automatic and remembered, distinct, picked colour with suffix and identity, wrap, restore).'

@@ -1713,7 +1713,12 @@ function Get-ProfileColorIndex {
     if (-not $assigned.ContainsKey($Id)) {
         $alive = @(Get-ProfileList -SkipStatus | ForEach-Object { $_.Id })
         $use = New-Object int[] $script:Palette.Count
-        foreach ($k in @($assigned.Keys)) { if ($alive -contains $k) { $use[$assigned[$k] % $script:Palette.Count]++ } }
+        # The colour each other profile shows: one picked in Edit counts instead of its assigned one.
+        $chosen = Get-ProfileMap -Setting 'ChosenColors'
+        foreach ($k in $alive) {
+            if ($chosen.ContainsKey($k)) { $use[[int]$chosen[$k] % $script:Palette.Count]++ }
+            elseif ($assigned.ContainsKey($k)) { $use[$assigned[$k] % $script:Palette.Count]++ }
+        }
         $pick = 0
         for ($i = 1; $i -lt $script:Palette.Count; $i++) { if ($use[$i] -lt $use[$pick]) { $pick = $i } }
         $assigned[$Id] = $pick
