@@ -460,7 +460,7 @@ def start(profile):
         return "focused"
     app = require_claude()
     if not profile.is_default:
-        profile.data_dir.mkdir(parents=True, exist_ok=True)
+        profile.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         if Router.is_on() and Router.signed_in(profile.data_dir) is not True:
             Router.set_pending(profile.id)
     spawn(launch_command(app, profile), profile_env(profile.id))
@@ -517,7 +517,8 @@ def add_account():
     app menu launchers and returns the new profile."""
     name = next_account_name()
     d = PROFILE_ROOT / name
-    d.mkdir(parents=True, exist_ok=True)
+    # Owner only, as Electron makes Claude's own folder: it holds the sign-in.
+    d.mkdir(mode=0o700, parents=True, exist_ok=True)
     p = Profile(name, name, d)
     start(p)
     Launchers.refresh()
@@ -945,7 +946,7 @@ class Router:
         passes to the copy already open there. Returns how, for the log."""
         app = require_claude()
         if not target.is_default:
-            target.data_dir.mkdir(parents=True, exist_ok=True)
+            target.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         spawn(launch_command(app, target, [link]), profile_env(target.id))
         return "handed to its Claude" if target.pid else "started it with the link"
 
