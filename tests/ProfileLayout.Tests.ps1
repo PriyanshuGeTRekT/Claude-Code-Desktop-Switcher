@@ -104,11 +104,13 @@ try {
     $script:IconDir = Join-Path $script:ProfileRoot '.switcher\icons'
     $gone = Join-Path $cache 'Local\ClaudeProfile-Gone'
     $other = Join-Path $cache 'Local\ClaudeProfile-Gone2'
-    New-Item -ItemType Directory -Path (& $new 'Gone'), $gone, $other -Force | Out-Null
+    $legacyPart = Join-Path $cache 'Local\ClaudeProfiles\Gone'
+    New-Item -ItemType Directory -Path (& $new 'Gone'), $gone, $other, $legacyPart -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $gone 'config.json'), '{}')
     Remove-ClaudeProfile -Target (Resolve-ClaudeProfile -Name 'Gone' -SkipStatus)
     Assert (-not (Test-Path -LiteralPath (& $new 'Gone'))) 'Deleted profile folder still there'
     Assert (-not (Test-Path -LiteralPath $gone)) 'Store-redirected part of a deleted profile left behind'
+    Assert (-not (Test-Path -LiteralPath $legacyPart)) 'Store-redirected part left at the old ClaudeProfiles place'
     Assert (Test-Path -LiteralPath $other) 'Another profile''s redirected part deleted'
 
     Write-Output 'PASS: profiles directly under LOCALAPPDATA, old place still found, empty leftover ignored, listing, taken names, one-time move (junction left at the old place, running, non-empty and empty targets, Store redirect, skipped moves logged).'
