@@ -50,8 +50,9 @@ enum Settings {
         return obj
     }
 
-    /// Writes the whole dictionary to settings.json, pretty-printed with sorted keys, and makes the
-    /// file readable by the owner only.
+    /// Writes the whole dictionary to settings.json, pretty-printed with sorted keys, then tries to
+    /// make the file readable by the owner only. That last step is best effort: if it fails, the
+    /// save still counts, and the file keeps whatever mode it had.
     static func save(_ dict: [String: Any]) throws {
         try FileManager.default.createDirectory(at: Loc.profileRoot, withIntermediateDirectories: true)
         let data = try JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys])
@@ -2028,7 +2029,12 @@ func runCommandLine(_ args: [String]) throws -> Bool {
     if let path = value(after: "--claude-path", in: args) {
         guard FileManager.default.fileExists(atPath: path) else { throw SwitcherError("--claude-path points at '\(path)', which does not exist.") }
         // Remembered for every later launch, so only an app bundle will do.
-        guard Bundle(url: URL(fileURLWithPath: path))?.bundleIdentifier != nil else { throw SwitcherError("--claude-path wants the app itself, such as /Applications/Claude.app; '\(path)' is not an app.") }
+        // An app, not a framework or plug-in that also has a bundle id: it is started with open -a.
+        let given = Bundle(url: URL(fileURLWithPath: path))
+        guard URL(fileURLWithPath: path).pathExtension == "app", given?.bundleIdentifier != nil,
+              (given?.object(forInfoDictionaryKey: "CFBundlePackageType") as? String) == "APPL" else {
+            throw SwitcherError("--claude-path wants the app itself, such as /Applications/Claude.app; '\(path)' is not an app.")
+        }
         try Settings.set("ClaudePath", URL(fileURLWithPath: path).standardizedFileURL.path)
         if args.count == 2 { print("Using \(path)."); return true }
     }
