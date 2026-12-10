@@ -1174,7 +1174,8 @@ def redact(text):
         return text
     # Only where it stands alone, as in /home/<user>/: a short name such as "pi" would
     # otherwise also be cut out of the middle of words, turning "pid 123" into "<user>d 123".
-    return re.sub(r"(?<![A-Za-z0-9])%s(?![A-Za-z0-9])" % re.escape(user), "<user>", text, flags=re.I)
+    # An underscore belongs to the word, so a label such as "pi_backup" is left whole.
+    return re.sub(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % re.escape(user), "<user>", text, flags=re.I)
 
 
 def doctor():
