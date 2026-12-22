@@ -5,6 +5,8 @@
 **Use several Claude desktop accounts at the same time, on Windows, macOS and Linux.**<br>
 Separate logins side by side, one click to add or switch, and nothing to sign out of.
 
+[Install](#install) · [Video guide](https://youtu.be/rH4WnPJmiEs) · [FAQ](#faq) · [Report a bug](https://github.com/PriyanshuGeTRekT/Claude-Code-Desktop-Switcher/issues/new/choose)
+
 [![Stars](https://img.shields.io/github/stars/PriyanshuGeTRekT/Claude-Code-Desktop-Switcher?style=flat-square&color=cb7b5d)](https://github.com/PriyanshuGeTRekT/Claude-Code-Desktop-Switcher/stargazers)
 [![Downloads](https://img.shields.io/github/downloads/PriyanshuGeTRekT/Claude-Code-Desktop-Switcher/total?style=flat-square&color=cb7b5d)](https://github.com/PriyanshuGeTRekT/Claude-Code-Desktop-Switcher/releases)
 [![Views](https://visitor-badge.laobi.icu/badge?page_id=PriyanshuGeTRekT.Claude-Code-Desktop-Switcher&left_text=views)](https://github.com/PriyanshuGeTRekT/Claude-Code-Desktop-Switcher)
@@ -106,6 +108,12 @@ Then open **Claude Profile Switcher** from the app menu, or run `claude-switcher
    with **Edit...**: <kbd>F2</kbd> on Windows, under **More** on macOS, under **⋮** on Linux.
 
 From then on, **Launch** opens an account, or brings it to the front if it is already open.
+
+## Watch the guide
+
+<a href="https://youtu.be/rH4WnPJmiEs"><img src="https://img.youtube.com/vi/rH4WnPJmiEs/maxresdefault.jpg" width="560" alt="Watch the Claude Profile Switcher video guide on YouTube"></a>
+
+Prefer it short? Watch the Shorts: [Two accounts signed in at once](https://youtube.com/shorts/8LW35i7efB8) · [Move Claude Code chats between accounts](https://youtube.com/shorts/2qQtnUhMb4E)
 
 ## Features
 
@@ -546,6 +554,28 @@ right now.
     <img alt="Star history chart" src="https://api.star-history.com/svg?repos=priyanshugetrekt/claude-code-desktop-switcher&type=Date" width="600">
   </picture>
 </a>
+
+## More free tools by PriyanshuGeTRekT
+
+| Tool | What it does | Platform |
+|---|---|---|
+| [SoundFlip](https://github.com/PriyanshuGeTRekT/SoundFlip) | Switch audio output (headset ↔ speakers) with one hotkey | Windows |
+| [PingPulse](https://github.com/PriyanshuGeTRekT/PingPulse) | Live ping, jitter & packet-loss monitor: is it your Wi-Fi or your ISP? | Windows |
+| [ShortsCut](https://github.com/PriyanshuGeTRekT/ShortsCut) | Turn horizontal videos into 9:16 Shorts, TikToks & Reels | Windows |
+| [MonitorPin](https://github.com/PriyanshuGeTRekT/open-app-on-specific-monitor-windows) | Make any app always open on the monitor you choose | Windows |
+| [DingDetective](https://github.com/PriyanshuGeTRekT/find-usb-device-disconnect-sound-windows) | Find the device behind the random USB disconnect sound | Windows |
+| [SleepWhenDone](https://github.com/PriyanshuGeTRekT/shutdown-pc-when-download-finishes) | Shut down or sleep when a download or program finishes | Windows |
+| [WinClicker](https://github.com/PriyanshuGeTRekT/WinClicker) | Auto clicker that clicks in the background | Windows |
+| [Brightness Tray](https://github.com/PriyanshuGeTRekT/Universal-Monitor-Brightness-control) | Brightness slider for every monitor | Windows |
+| [Solstice](https://github.com/PriyanshuGeTRekT/solstice-pc-game-streaming-sunshine-moonlight) | One-click PC game streaming to a ROG Ally / handheld | Windows |
+| [AgentDeck](https://github.com/PriyanshuGeTRekT/AI-harness-Character-creator) | One GUI to configure your AI coding agents | Win · Mac · Linux |
+| [Clash Rekt Bot](https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT) | Free Clash of Clans farming bot | Win · Mac · Linux |
+| [Warden](https://github.com/PriyanshuGeTRekT/warden-mac-safety-check-scam-shield) | Safety check + tech-support scam shield | macOS |
+| [Hearth](https://github.com/PriyanshuGeTRekT/hearth-simple-mac-for-seniors) | Simple big-button Mac for seniors | macOS |
+| [Mulligan](https://github.com/PriyanshuGeTRekT/mulligan-undo-deleted-files-mac) | Undo deleted files on Mac | macOS |
+| [MacMate](https://github.com/PriyanshuGeTRekT/macmate-macos-all-in-one-tool) | All-in-one menu bar app | macOS |
+
+More videos on the [GET REKT YouTube channel](https://www.youtube.com/channel/UCMAALSgiUMjkYTxhzrQhMsg).
 
 ## Contributing
 
