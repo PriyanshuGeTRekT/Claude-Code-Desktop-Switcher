@@ -652,6 +652,10 @@ struct Chat {
     placing that file in the other profile's store, under the account it is signed in to.
 */
 enum Chats {
+    /// Said before and after a copy (#154). Claude's thinking only works in the organization that
+    /// produced it. That is decided on Anthropic's side, so the switcher can only say so.
+    static let otherOrganizationNote = "If the other account belongs to another organization, Claude can't use its earlier thinking there: it shows a notice, and its next replies can be slower."
+
     /// The account's claude-code-sessions folder.
     static func root(_ p: Profile) -> URL { p.dataDir.appendingPathComponent("claude-code-sessions", isDirectory: true) }
 
@@ -1675,7 +1679,7 @@ final class AccountsWindow: NSObject, NSWindowDelegate {
 
         let a = NSAlert()
         a.messageText = "Copy Claude Code chats from '\(source.name)'"
-        a.informativeText = "Each chat stays here too. Finish a chat in one account before continuing it in the other, since both continue the same history."
+        a.informativeText = "Each chat stays here too. Finish a chat in one account before continuing it in the other, since both continue the same history.\n\n" + Chats.otherOrganizationNote
         let width: CGFloat = 440
         let rowsHeight = CGFloat(chats.count) * 22
         let list = FlippedView(frame: NSRect(x: 0, y: 0, width: width - 20, height: rowsHeight))
@@ -2131,6 +2135,7 @@ func runCommandLine(_ args: [String]) throws -> Bool {
         var copied = 0, skipped = 0
         for c in chats { if try Chats.copy(c, to: store) { copied += 1 } else { skipped += 1 } }
         print("Copied \(copied) chat(s) to '\(target.name)'." + (skipped > 0 ? " \(skipped) were already there." : ""))
+        if copied > 0 { print("Note: " + Chats.otherOrganizationNote) }
         return true
     }
     if args.contains("--add-account") {

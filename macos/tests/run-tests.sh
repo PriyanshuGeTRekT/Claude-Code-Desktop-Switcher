@@ -173,6 +173,7 @@ out="$(sw --chats Alpha)"
 check "--chats lists the chat with its id, folder and title" 'echo "$out" | grep -q "^abc123 .* shop  Fix the login page"'
 out="$(sw --transfer Alpha Beta --all)"
 check "--transfer reports one copied" 'echo "$out" | grep -q "Copied 1 chat"'
+check "... and says what changes in another organization" 'echo "$out" | grep -q "another organization"'
 check "the copy sits in the target account store" '[ -f "$dst/local_abc123.json" ]'
 check "... with the account and organisation ids swapped" 'grep -q "\"acct-b\"" "$dst/local_abc123.json" && grep -q "\"org-b\"" "$dst/local_abc123.json"'
 check "... and paths that only contain an id left alone" 'grep -qF "/keep/acct-a/as/is" "$dst/local_abc123.json"'
