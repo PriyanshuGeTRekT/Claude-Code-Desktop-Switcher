@@ -5211,7 +5211,7 @@ function Show-EditDialog {
                 else { 'Variables and flags reach Claude the next time this account starts.' }) 330 -Small
 
     $keep          = New-Object System.Windows.Forms.CheckBox
-    $keep.Text     = 'Keep running: reopen it if a Claude update, a logoff or a restart closes it'
+    $keep.Text     = 'Keep running: reopen it after a Claude update, a logoff or a restart'
     $keep.Location = New-Object System.Drawing.Point(18, 356)
     $keep.Size     = New-Object System.Drawing.Size(440, 22)
     $keep.Checked  = [bool](Get-KeptProfiles)[$Target.Id]
@@ -5418,7 +5418,7 @@ function Show-TransferDialog {
     $dlg.Controls.Add($combo)
 
     $note           = New-Object System.Windows.Forms.Label
-    $note.Text      = 'The chat stays in this account too. Finish a chat in one account before continuing it in the other, since both continue the same history.'
+    $note.Text      = "The chat stays here too, and both copies continue one history, so finish in one before picking it up in the other. In another organization Claude can't use its earlier thinking: it shows a notice, and its next replies can be slower."
     $note.Font      = $fontSmall
     $note.ForeColor = $muted
     $note.Location  = New-Object System.Drawing.Point(16, 388)

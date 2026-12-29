@@ -739,6 +739,11 @@ class Chats:
     <profile>/claude-code-sessions/<account id>/<organisation id>/local_<id>.json.
     Copying a chat means placing that file in another profile's store."""
 
+    # Said before and after a copy (#154). Claude's thinking only works in the organization that
+    # produced it. That is decided on Anthropic's side, so the switcher can only say so.
+    OTHER_ORGANIZATION_NOTE = ("If the other account belongs to another organization, Claude can't use its earlier "
+                               "thinking there: it shows a notice, and its next replies can be slower.")
+
     @staticmethod
     def _subdirs(p):
         """The folders directly inside p, or [] when it cannot be read."""
@@ -1786,7 +1791,8 @@ def run_gui(snapshot=None, appearance=None, snapshot_edit=None):
             box = d.get_content_area()
             box.set_spacing(8)
             box.set_border_width(12)
-            info = Gtk.Label(xalign=0, label="Each chat stays here too. Finish a chat in one account before continuing it in the other.")
+            info = Gtk.Label(xalign=0, label="Each chat stays here too. Finish a chat in one account before continuing it in the other. "
+                             + Chats.OTHER_ORGANIZATION_NOTE)
             info.set_line_wrap(True)
             box.pack_start(info, False, False, 0)
             inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
@@ -2109,6 +2115,8 @@ def main(argv):
         copied = sum(1 for c in chats if Chats.copy(c, store))
         skipped = len(chats) - copied
         print("Copied %d chat(s) to '%s'.%s" % (copied, dst.name, " %d were already there." % skipped if skipped else ""))
+        if copied:
+            print("Note: " + Chats.OTHER_ORGANIZATION_NOTE)
         return 0
     if o.install_launchers:
         Launchers.write_all()

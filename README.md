@@ -210,6 +210,14 @@ original account keeps Claude's own button.
 Select an account, click **Transfer chats**, tick the chats and pick where they go. The chat
 stays in the original account too, and both continue the same history, so finish in one before
 picking it up in the other. The target account needs to have opened the Code tab once.
+
+**"Claude can't use thinking from another organization"** can appear when you continue a chat
+that came from an account in another organization. It is a notice, not a fault: Claude's
+[earlier thinking only works in the organization that produced it](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking).
+The messages themselves are still there, but Claude carries on without that thinking, so its
+next replies can be slower and use more tokens. Nothing is deleted: the chat in the original
+account keeps it. In some setups Claude Code refuses such a chat with a 403 error instead; then
+continue it in the original account, or start a new chat.
 </details>
 
 <details>
@@ -531,8 +539,9 @@ the menu bar and move the app to the Bin. Linux: `claude-switcher --uninstall`, 
 - **Windows:** tested on Windows 11 with the Store build of Claude: install, adding accounts,
   switching, running detection beside Claude Code sessions, shortcuts and taskbar buttons,
   sign-in routing with real sign-ins, the tray, updates, and the watchdog's task. Ten test
-  suites run on every change in Windows PowerShell 5.1 and PowerShell 7. The installer build
-  of Claude, and chat transfer between two real accounts, have not been tried yet.
+  suites run on every change in Windows PowerShell 5.1 and PowerShell 7. A contributor confirmed
+  chat transfer between two real accounts (#31). The installer build of Claude has not been
+  tried yet.
 - **macOS:** built for Apple Silicon and Intel and tested end to end on every change against a
   stand-in Claude: adding, opening, switching, flags and variables, rename, quit, delete, chat
   transfer, keep running through its launch agent, sign-in routing, self-update with a tampered
