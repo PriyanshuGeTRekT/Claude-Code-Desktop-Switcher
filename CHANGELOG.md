@@ -6,6 +6,34 @@ Each version links to its GitHub release, which has the downloads and checksums.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.3] - 2026-12-29
+
+### Added
+- The transfer windows say what changes when a chat moves to an account in another organization: Claude can't use its earlier thinking there (#154). The README explains the notice Claude Code shows.
+
+### Changed
+- Windows: the switcher is sharp at display scaling above 100%, and its text is smoother (#155). Thanks to JMPC14.
+- macOS: `--claude-path` accepts only an application, and `--open-at-login` only `on` or `off`.
+- Linux: `--color` accepts only 0 to 7, and account names with line breaks are refused.
+
+### Fixed
+- All platforms: deleting an account also lets go of other links that were set to open in it, so a new account with the same name does not inherit them.
+- Windows: deleting an account on the Store build also deletes its files in the package's LocalCache, sign-in included.
+- Windows: when routing a sign-in fails, the account it was waiting for is forgotten, so the next sign-in is not sent to it by mistake.
+- Windows: launch flags ending in a backslash are quoted correctly.
+- Windows: **Uninstall...** stays open and lists what did not work instead of exiting, and `-Uninstall -RemoveProfiles` no longer leaves the watchdog task behind.
+- Windows: a wrong `-ClaudePath` no longer replaces the saved one, `-Shortcut -To` accepts a relative folder, and a new account's colour avoids ones picked by hand.
+- macOS: an account whose folder name starts with another account's name is no longer shown as that one.
+- macOS: launch flags with quote marks survive a save in **Edit...**, turning **Keep running** on retries while macOS is still releasing the old agent, and a negative colour in `settings.json` no longer crashes the app.
+- Linux: a missing `python3-gi-cairo` is explained instead of crashing the window.
+
+### Security
+- Windows: the `.cmd` launcher starts PowerShell by its full path, so a `powershell.exe` in the same folder is never run.
+- Windows: `-Doctor` also hides the profile folder's name when it differs from the user name.
+- Linux: new account folders are readable by their owner only, and `--doctor` hides the user name only where it stands alone, so other words stay readable.
+
+[2.4.3]: https://github.com/PriyanshuGeTRekT/Claude-Code-Desktop-Switcher/releases/tag/v2.4.3
+
 ## [2.4.2] - 2026-11-28
 
 ### Fixed

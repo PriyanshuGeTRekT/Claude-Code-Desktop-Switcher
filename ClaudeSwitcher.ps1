@@ -207,7 +207,7 @@ $script:DefaultName     = 'Default'
 $script:ScriptPath      = $MyInvocation.MyCommand.Path
 # Bumped with each release (see CONTRIBUTING). Not named $script:Version: that would
 # silently overwrite the -Version switch, the case-insensitive trap from CONTRIBUTING.
-$script:SwitcherVersion = '2.4.2'
+$script:SwitcherVersion = '2.4.3'
 $script:RouterLogPath   = Join-Path $script:SwitcherHome 'sign-in-router.log'
 
 <#
@@ -2694,6 +2694,8 @@ function Remove-ClaudeProfile {
         Where-Object { $_.BaseName -match $stale } | Remove-Item -Force -ErrorAction SilentlyContinue
     Set-ProfileLabel -Id $Target.Id -Label $null
     foreach ($setting in 'ChosenColors', 'ProfileEnv', 'ProfileArgs', 'KeepRunning') { Set-ProfileMapEntry -Setting $setting -Id $Target.Id -Value $null }
+    # Add account reuses names, so a later account would otherwise inherit this one's links.
+    if ((Get-Setting 'OpenLinksIn') -eq $Target.Id) { Set-Setting 'OpenLinksIn' $null }
     try { Sync-Watchdog } catch { }
 }
 

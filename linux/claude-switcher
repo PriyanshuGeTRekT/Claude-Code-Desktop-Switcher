@@ -25,7 +25,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "2.4.2"
+VERSION = "2.4.3"
 DEFAULT_ID = "Default"
 APP_ID = "io.github.priyanshugetrekt.ClaudeProfileSwitcher"
 REPO = "PriyanshuGeTRekT/Claude-Code-Desktop-Switcher"
@@ -552,6 +552,9 @@ def delete_account(p):
         shutil.rmtree(d)
     for key in ("Labels", "Colors", "ChosenColors", "ProfileArgs", "ProfileEnv"):
         Settings.set_entry(key, p.id, None)
+    # Add Account reuses names, so a later account would otherwise inherit this one's links.
+    if Settings.get("OpenLinksIn") == p.id:
+        Settings.set("OpenLinksIn", None)
     Launchers.remove_one(p.id)
 
 

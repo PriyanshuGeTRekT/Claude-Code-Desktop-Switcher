@@ -149,7 +149,17 @@ try {
     $legacyPart = Join-Path $cache 'Local\ClaudeProfiles\Gone'
     New-Item -ItemType Directory -Path (& $new 'Gone'), $gone, $other, $legacyPart -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $gone 'config.json'), '{}')
+    # Links pointed at another account stay as they are; links pointed at this one are let go,
+    # so a later account that reuses the name does not inherit them.
+    $script:LinksIn = 'Personal'
+    function Get-Setting { param($Name) if ($Name -eq 'OpenLinksIn') { return $script:LinksIn } }
+    function Set-Setting { param($Name, $Value) if ($Name -eq 'OpenLinksIn') { $script:LinksIn = $Value } }
+    New-Item -ItemType Directory -Path (& $new 'Gone3') -Force | Out-Null
+    Remove-ClaudeProfile -Target (Resolve-ClaudeProfile -Name 'Gone3' -SkipStatus)
+    Assert ($script:LinksIn -eq 'Personal') 'Deleting an account changed where another account''s links open'
+    $script:LinksIn = 'Gone'
     Remove-ClaudeProfile -Target (Resolve-ClaudeProfile -Name 'Gone' -SkipStatus)
+    Assert ($null -eq $script:LinksIn) 'Links still point at the deleted account'
     Assert (-not (Test-Path -LiteralPath (& $new 'Gone'))) 'Deleted profile folder still there'
     Assert (-not (Test-Path -LiteralPath $gone)) 'Store-redirected part of a deleted profile left behind'
     Assert (-not (Test-Path -LiteralPath $legacyPart)) 'Store-redirected part left at the old ClaudeProfiles place'

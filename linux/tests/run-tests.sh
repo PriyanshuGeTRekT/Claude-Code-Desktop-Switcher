@@ -110,7 +110,10 @@ check "Work is no longer open, helper included" 'wait_open Work closed && sleep 
 check "--quit on a closed account says so" 'sw --quit Work | grep -q "was not open"'
 check "Default is still open" 'sw --list | grep "^Default" | grep -q "open (pid"'
 check "Default cannot be deleted" '! sw --delete Default >/dev/null'
+sw --open-links-in Work >/dev/null
+check "--open-links-in is saved before the delete" 'grep -q OpenLinksIn "$P/settings.json"'
 out="$(sw --delete Work)"
+check "deleting it lets go of the links pointed at it" '! grep -q OpenLinksIn "$P/settings.json"'
 check "--delete reports it" 'echo "$out" | grep -q "Deleted .Work."'
 check "its folder is gone" '[ ! -d "$P/Account 2" ]'
 check "its settings are gone" '! grep -q "\"Account 2\"" "$P/settings.json"'
