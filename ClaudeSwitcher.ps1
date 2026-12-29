@@ -801,6 +801,7 @@ function Initialize-Native {
 [DllImport("user32.dll")]   public static extern bool IsIconic(IntPtr hWnd);
 [DllImport("user32.dll")]   public static extern bool AllowSetForegroundWindow(int dwProcessId);
 [DllImport("user32.dll")]   public static extern bool DestroyIcon(IntPtr hIcon);
+[DllImport("user32.dll")]   public static extern bool SetProcessDPIAware();
 [DllImport("user32.dll", CharSet = CharSet.Unicode)]
 public static extern uint PrivateExtractIcons(string file, int index, int cx, int cy, IntPtr[] icons, uint[] ids, uint count, uint flags);
 [DllImport("user32.dll")]   public static extern IntPtr GetTopWindow(IntPtr hWnd);
@@ -4462,6 +4463,12 @@ if ($List) {
 Add-Type -AssemblyName System.Windows.Forms
 Initialize-Native
 
+# powershell.exe is not DPI aware, so above 100% scaling Windows stretches its windows and
+# they look blurry. This has to run before the first window exists. System aware rather
+# than per monitor, which WinForms only supports through an app.config: on a second
+# monitor with a different scaling Windows still stretches the window.
+[Native.WinApi]::SetProcessDPIAware() | Out-Null
+
 # One switcher at a time. A second copy, for example from clicking the shortcut while
 # the first sits in the tray, asks the first to show itself and then leaves.
 $instanceIsNew = $false
@@ -4487,6 +4494,47 @@ $console = [Native.WinApi]::GetConsoleWindow()
 if ($console -ne [IntPtr]::Zero) { [Native.WinApi]::ShowWindow($console, $SW_HIDE) | Out-Null }
 
 [System.Windows.Forms.Application]::EnableVisualStyles()
+# Labels and buttons draw their text with GDI, as lists and menus do. The default is GDI+,
+# whose small text is thin, jagged and widely spaced. Refused once this process has made a
+# window, as on a second run from the same console, and only cosmetic, so that is ignored.
+try { [System.Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false) } catch { }
+
+# Sizes and positions below are pixels at 100% scaling. Fonts are in points and follow the
+# DPI by themselves; everything else goes through the two functions after this.
+$screenGraphics = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
+$uiScale        = $screenGraphics.DpiX / 96
+$screenGraphics.Dispose()
+
+<#
+    .SYNOPSIS
+        Converts a length at 100% scaling to this display's pixels.
+    .PARAMETER Pixels
+        The length in pixels at 100% scaling.
+    .OUTPUTS
+        [int]
+#>
+function Get-ScaledPixels {
+    param([Parameter(Mandatory)][int]$Pixels)
+    return [int][math]::Round($Pixels * $uiScale)
+}
+
+<#
+    .SYNOPSIS
+        Scales a window laid out in 100% pixels, and everything in it, to this display.
+    .DESCRIPTION
+        Call it once per window, after its controls are added and before it is shown. WinForms
+        does not scale list columns, so those are done by hand. Does nothing at 100%.
+    .PARAMETER Window
+        The form.
+    .PARAMETER List
+        A ListView in it whose columns to scale. Optional.
+#>
+function Set-WindowScale {
+    param([Parameter(Mandatory)]$Window, $List)
+    if ($uiScale -eq 1) { return }
+    $Window.Scale((New-Object System.Drawing.SizeF($uiScale, $uiScale)))
+    if ($List) { foreach ($column in $List.Columns) { $column.Width = Get-ScaledPixels $column.Width } }
+}
 
 $bg      = [System.Drawing.Color]::FromArgb(250, 249, 245)
 $ink     = [System.Drawing.Color]::FromArgb(38, 38, 36)
@@ -4502,11 +4550,11 @@ $fontSmall = New-Object System.Drawing.Font('Segoe UI', 8.5)
 
 $defaultProfile = Resolve-ClaudeProfile -Name $script:DefaultName -SkipStatus
 $null           = Get-ProfileIconPath -Target $defaultProfile
-$appIcon        = [System.Drawing.Icon]::FromHandle((New-BadgedBitmap -Size 32).GetHicon())
+$appIcon        = [System.Drawing.Icon]::FromHandle((New-BadgedBitmap -Size (Get-ScaledPixels 32)).GetHicon())
 
 $form                 = New-Object System.Windows.Forms.Form
 $form.Text            = 'Claude Profile Switcher'
-$form.Size            = New-Object System.Drawing.Size(760, 520)
+$form.ClientSize      = New-Object System.Drawing.Size(744, 481)
 $form.MinimumSize     = New-Object System.Drawing.Size(700, 440)
 $form.StartPosition   = 'CenterScreen'
 $form.BackColor       = $bg
@@ -4532,7 +4580,7 @@ $form.Controls.Add($subtitle)
 
 $images            = New-Object System.Windows.Forms.ImageList
 $images.ColorDepth = 'Depth32Bit'
-$images.ImageSize  = New-Object System.Drawing.Size(20, 20)
+$images.ImageSize  = New-Object System.Drawing.Size((Get-ScaledPixels 20), (Get-ScaledPixels 20))
 
 $listView                       = New-Object System.Windows.Forms.ListView
 $listView.Location              = New-Object System.Drawing.Point(20, 72)
@@ -4588,9 +4636,9 @@ $form.Controls.Add($chkTray)
     .PARAMETER Text
         The caption.
     .PARAMETER X
-        Left edge in pixels; the row sits at y 426.
+        Left edge in pixels at 100% scaling; the row sits at y 426.
     .PARAMETER Width
-        Width in pixels. Default 108.
+        Width in pixels at 100% scaling. Default 108.
     .PARAMETER Primary
         Draw it in the accent colour with bold text.
     .PARAMETER Anchor
@@ -4630,6 +4678,8 @@ $btnTransfer = New-Button -Text 'Transfer chats'  -X 428 -Width 112
 $btnClose    = New-Button -Text 'Close'           -X 548 -Width 80
 $btnDelete   = New-Button -Text 'Delete'          -X 636 -Width 88 -Anchor 'Right,Bottom'
 
+Set-WindowScale -Window $form -List $listView
+
 $tips = New-Object System.Windows.Forms.ToolTip
 $tips.SetToolTip($btnNew, 'Opens Claude at a fresh sign-in screen for another account (Ctrl+N)')
 $tips.SetToolTip($btnShortcut, 'Desktop and Start menu shortcuts that open this account directly')
@@ -4639,8 +4689,8 @@ $tips.SetToolTip($btnRename, 'Name, badge colour, environment variables and laun
 
 <#
     .SYNOPSIS
-        Returns the list image key for a profile's 20 px badged icon, adding the image when
-        needed.
+        Returns the list image key for a profile's badged icon (20 px at 100% scaling), adding
+        the image when needed.
     .DESCRIPTION
         Keyed by profile id and badge letter.
     .PARAMETER Target
@@ -4654,7 +4704,7 @@ function Get-ProfileImageKey {
     $key = "$($Target.Id)|$letter"
     if (-not $images.Images.ContainsKey($key)) {
         $color = $(if ($letter) { Get-ProfileColor -Id $Target.Id } else { $null })
-        $images.Images.Add($key, (New-BadgedBitmap -Size 20 -Letter $letter -Color $color))
+        $images.Images.Add($key, (New-BadgedBitmap -Size $images.ImageSize.Width -Letter $letter -Color $color))
     }
     return $key
 }
@@ -4769,7 +4819,7 @@ function Show-Prompt {
     param([string]$Message, [string]$Title, [string]$OkText = 'OK', [string]$Initial = '')
     $dlg                 = New-Object System.Windows.Forms.Form
     $dlg.Text            = $Title
-    $dlg.Size            = New-Object System.Drawing.Size(420, 180)
+    $dlg.ClientSize      = New-Object System.Drawing.Size(404, 141)
     $dlg.StartPosition   = 'CenterParent'
     $dlg.FormBorderStyle = 'FixedDialog'
     $dlg.MaximizeBox     = $false
@@ -4811,6 +4861,7 @@ function Show-Prompt {
     $dlg.AcceptButton = $ok
     $dlg.CancelButton = $cancel
 
+    Set-WindowScale -Window $dlg
     if ($dlg.ShowDialog($form) -eq 'OK') {
         return [pscustomobject]@{ Text = $box.Text.Trim() }
     }
@@ -5089,7 +5140,7 @@ function Show-EditDialog {
     $storeDefault = ($Target.IsDefault -and $script:ClaudeApp.Kind -eq 'Msix')
     $dlg                 = New-Object System.Windows.Forms.Form
     $dlg.Text            = "Edit '$($Target.Name)'"
-    $dlg.Size            = New-Object System.Drawing.Size(480, 500)
+    $dlg.ClientSize      = New-Object System.Drawing.Size(464, 461)
     $dlg.StartPosition   = 'CenterParent'
     $dlg.FormBorderStyle = 'FixedDialog'
     $dlg.MaximizeBox     = $false
@@ -5182,6 +5233,7 @@ function Show-EditDialog {
     $dlg.AcceptButton = $ok
     $dlg.CancelButton = $cancel
 
+    Set-WindowScale -Window $dlg
     if ($dlg.ShowDialog($form) -ne 'OK') { return $null }
     return [pscustomobject]@{ Name = $name.Text.Trim(); ColorIndex = $script:EditColor; EnvText = $envBox.Text; Flags = $flags.Text.Trim(); KeepRunning = $keep.Checked }
 }
@@ -5304,7 +5356,7 @@ function Show-TransferDialog {
 
     $dlg                 = New-Object System.Windows.Forms.Form
     $dlg.Text            = 'Transfer Claude Code chats'
-    $dlg.Size            = New-Object System.Drawing.Size(700, 500)
+    $dlg.ClientSize      = New-Object System.Drawing.Size(684, 461)
     $dlg.MinimumSize     = New-Object System.Drawing.Size(560, 400)
     $dlg.StartPosition   = 'CenterParent'
     $dlg.ShowInTaskbar   = $false
@@ -5392,6 +5444,7 @@ function Show-TransferDialog {
     $dlg.AcceptButton = $ok
     $dlg.CancelButton = $cancel
 
+    Set-WindowScale -Window $dlg -List $lv
     if ($dlg.ShowDialog($form) -ne 'OK') { return }
     $picked = @($lv.CheckedItems | ForEach-Object { $_.Tag })
     if ($picked.Count -eq 0) { return }
@@ -5431,6 +5484,7 @@ function Show-TransferDialog {
 # ---- list interaction
 
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
+$menu.ImageScalingSize = New-Object System.Drawing.Size((Get-ScaledPixels 16), (Get-ScaledPixels 16))
 function Add-MenuItem {
     param($Menu, [string]$Text, [scriptblock]$OnClick, [string]$Keys)
     $mi = New-Object System.Windows.Forms.ToolStripMenuItem($Text)
@@ -5503,6 +5557,7 @@ $notify         = New-Object System.Windows.Forms.NotifyIcon
 $notify.Icon    = $appIcon
 $notify.Text    = 'Claude Profile Switcher'
 $trayMenu       = New-Object System.Windows.Forms.ContextMenuStrip
+$trayMenu.ImageScalingSize = New-Object System.Drawing.Size((Get-ScaledPixels 16), (Get-ScaledPixels 16))
 $notify.ContextMenuStrip = $trayMenu
 
 function Show-Switcher {
