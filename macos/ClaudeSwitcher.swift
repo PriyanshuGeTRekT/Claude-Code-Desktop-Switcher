@@ -12,7 +12,7 @@ import CoreServices
 import CryptoKit
 import Foundation
 
-let switcherVersion = "2.4.2"
+let switcherVersion = "2.4.3"
 let defaultID = "Default"
 
 struct SwitcherError: LocalizedError {
